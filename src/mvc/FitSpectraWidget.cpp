@@ -1083,6 +1083,12 @@ void FitSpectraWidget::Fit_Spectra_Click()
             _spectra_widget->getDisplayHeightMax());
         _fitting_dialog->exec();
 
+        // The fit runs on its own thread, so make sure it is finished before
+        // reading _new_out_fit_params / the fit spectra below. Closing the
+        // dialog with the window button while a fit is in flight gets here
+        // with the worker still writing those members.
+        _fitting_dialog->waitToFinishRunning();
+
         if (_fitting_dialog->accepted_fit())
         {
 
@@ -1144,7 +1150,6 @@ void FitSpectraWidget::Fit_Spectra_Click()
             emit signal_finished_fit();		
         }
 
-        _fitting_dialog->waitToFinishRunning();
         _fitting_dialog.reset();
     }
 
@@ -1242,6 +1247,11 @@ void FitSpectraWidget::Fit_ROI_Spectra_Click()
         _spectra_widget->getDisplayHeightMin(),
         _spectra_widget->getDisplayHeightMax());
         _fitting_dialog->exec();
+
+        // Same as the Fit Spectra path: the fit is on its own thread, so make
+        // sure it has stopped before reading its results below.
+        _fitting_dialog->waitToFinishRunning();
+
         // save results to file
 
         if (_fitting_dialog->accepted_fit())

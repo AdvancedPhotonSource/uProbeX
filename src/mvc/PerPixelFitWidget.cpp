@@ -101,6 +101,11 @@ void PerPixelFitWidget::runProcessing()
     {
         try
         {
+            // The whole fit runs under the lock: process_dataset_files() and
+            // friends are XRF-Maps library calls that do their own HDF5 IO and
+            // cannot take it themselves. The guard tells GUI thread entry
+            // points to decline rather than block for the length of the fit.
+            hdf5::Long_Job_Guard hdf5_long_job;
             hdf5::Lock hdf5_lock(hdf5::mutex());
             if (io::file::init_analysis_job_detectors(analysis_job))
             {
