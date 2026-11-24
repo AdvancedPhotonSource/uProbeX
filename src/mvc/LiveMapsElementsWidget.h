@@ -107,6 +107,11 @@ protected:
     */
    void createLayout();
 
+   // Creates only the QServer command connection. Unlike updateIp(), this does
+   // not issue any commands or restart the stream worker, so slots can safely
+   // call it without recursively repeating the action that invoked them.
+   bool _ensureQServerComm();
+
    void _load_last_auto_save();
    
    MapsElementsWidget *_mapsElementsWidget;

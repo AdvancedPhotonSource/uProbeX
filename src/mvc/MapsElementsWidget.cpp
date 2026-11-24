@@ -1876,7 +1876,21 @@ void MapsElementsWidget::redrawCounts()
 
             for (auto& itr : job_queue)
             {
-                ImageJobResult job = itr.second.get();
+                ImageJobResult job;
+                try
+                {
+                    job = itr.second.get();
+                }
+                catch (const std::exception& error)
+                {
+                    logE << "Could not render image " << itr.first << ": " << error.what() << "\n";
+                    continue;
+                }
+                catch (...)
+                {
+                    logE << "Could not render image " << itr.first << ": unknown error\n";
+                    continue;
+                }
                 if (job.normalized.rows() > 0 && job.normalized.cols() > 0)
                 {
                     m_imageViewWidget->setCountsTrasnformAt(itr.first, job.normalized);
@@ -2448,7 +2462,26 @@ void MapsElementsWidget::on_export_images()
             {
                 for (auto& itr : job_queue)
                 {
-                    QPixmap pixmap = QPixmap::fromImage(itr.second.get());
+                    QImage image;
+                    try
+                    {
+                        image = itr.second.get();
+                    }
+                    catch (const std::exception& error)
+                    {
+                        logE << "Could not export image " << itr.first << ": " << error.what() << "\n";
+                        cur++;
+                        export_dialog->status_callback(cur, view_cnt);
+                        continue;
+                    }
+                    catch (...)
+                    {
+                        logE << "Could not export image " << itr.first << ": unknown error\n";
+                        cur++;
+                        export_dialog->status_callback(cur, view_cnt);
+                        continue;
+                    }
+                    QPixmap pixmap = QPixmap::fromImage(image);
 
                     if (export_dialog->get_save_png())
                     {

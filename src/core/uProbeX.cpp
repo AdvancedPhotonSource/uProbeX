@@ -1099,6 +1099,10 @@ void uProbeX::openMapsWorkspaceA()
 void uProbeX::openRecentMapsWorkspace()
 {
     QAction* act = qobject_cast<QAction*>(sender());
+    if (act == nullptr)
+    {
+        return;
+    }
     QVariant v = act->text();
     openMapsWorkspace(v.toString());
 }

@@ -91,16 +91,14 @@ void ContrastDialog::min_max_updated(bool redraw)
 void ContrastDialog::on_accepted()
 {
 	min_max_updated(true);
-	emit accepted();
-	accept();
+	QDialog::accept();
 }
 
 //---------------------------------------------------------------------------
 
 void ContrastDialog::on_rejected()
 {
-	emit rejected();
-	close();
+	QDialog::reject();
 }
 
 //---------------------------------------------------------------------------

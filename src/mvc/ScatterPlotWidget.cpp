@@ -273,6 +273,11 @@ void ScatterPlotWidget::setGridLinesVisible(int val)
 
 void ScatterPlotWidget::onSavePng()
 {
+    if (_plot_view_list.empty())
+    {
+        return;
+    }
+
     for (auto& itr : _plot_view_list)
     {
         itr->exportPngCsv();
@@ -297,7 +302,12 @@ void ScatterPlotWidget::onSavePng()
 
 void ScatterPlotWidget::onScan()
 {
-    _scan_corr_coef_dialog.setModel(_plot_view_list[0]->getAnalysisType().toStdString(), _plot_view_list[0]->getModel());
+    if (_plot_view_list.empty() || _plot_view_list.front() == nullptr)
+    {
+        return;
+    }
+
+    _scan_corr_coef_dialog.setModel(_plot_view_list.front()->getAnalysisType().toStdString(), _plot_view_list.front()->getModel());
     _scan_corr_coef_dialog.setViewProps(_ck_display_log10->isChecked(), _ck_black_background->isChecked(), _ck_display_grid_lines->isChecked());
     _scan_corr_coef_dialog.show();
 }

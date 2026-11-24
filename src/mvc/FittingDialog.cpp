@@ -349,13 +349,17 @@ void FittingDialog::onUpdateSelected()
 
 void FittingDialog::runProcessing()
 {
+    if (_running)
+    {
+        return;
+    }
+
     if (_elements_to_fit != nullptr && _int_spec.size() > 0)
     {
         _running = true;
         _btn_run->setEnabled(false);
 
         _tabWidget->setCurrentIndex(OUTPUT_INDEX);
-        QCoreApplication::processEvents();
         if (_new_fit_spec.size() > 0)
         {
             setFitSpectra(&_new_fit_spec);
@@ -439,7 +443,19 @@ void FittingDialog::runProcessing()
         catch (int e)
         {
             logI << "Exception Thrown" << std::endl;
-            _running = false;
+            _canceled = true;
+        }
+        catch (const std::exception& e)
+        {
+            logE << "Fitting failed: " << e.what() << "\n";
+            _le_outcome->setText("Fit failed");
+            _canceled = true;
+        }
+        catch (...)
+        {
+            logE << "Fitting failed with an unknown error\n";
+            _le_outcome->setText("Fit failed");
+            _canceled = true;
         }
         /*
         //std::future<data_struct::Fit_Parameters<double>> ret = global_threadpool.enqueue(&fitting::routines::Param_Optimized_Fit_Routine::fit_spectra_parameters, _fit_routine, &_model, _int_spec, _elements_to_fit, &_cb_func);
@@ -478,8 +494,11 @@ void FittingDialog::runProcessing()
             data_struct::Fit_Parameters<double> diff_out_fit_params;
             for(auto &itr :_out_fit_params)
             {
-                double dif_val = _new_out_fit_params.at(itr.first).value - itr.second.value;
-                diff_out_fit_params.add_parameter(data_struct::Fit_Param(itr.first, dif_val));
+                if (_new_out_fit_params.contains(itr.first))
+                {
+                    double dif_val = _new_out_fit_params.at(itr.first).value - itr.second.value;
+                    diff_out_fit_params.add_parameter(data_struct::Fit_Param(itr.first, dif_val));
+                }
             }
 
             _diff_fit_params_table_model->setFitParams(diff_out_fit_params);
@@ -552,7 +571,6 @@ void FittingDialog::status_callback(size_t cur_itr, size_t total_itr)
     }
 
     _progressBarBlocks->setValue(cur_itr);
-    QCoreApplication::processEvents();
 }
 
 void FittingDialog::waitToFinishRunning()

@@ -36,6 +36,7 @@ FileTabWidget::FileTabWidget(QWidget* parent) : QWidget(parent)
     _file_list_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
     _file_list_view->setContextMenuPolicy(Qt::CustomContextMenu);
     _file_list_view->setSelectionMode(QAbstractItemView::ExtendedSelection); //MultiSelection
+    _file_list_view->setSelectionBehavior(QAbstractItemView::SelectRows);
     _file_list_view->setSortingEnabled(true);
 
     //_file_list_view->horizontalHeader()->resizeSections(QHeaderView::ResizeToContents);
@@ -153,12 +154,13 @@ void FileTabWidget::load_all_visible()
     }
     else
     {
-        QModelIndexList list = _file_list_view->selectionModel()->selectedIndexes();
-        for(int i =0; i<list.length(); i++)
+        QModelIndexList list = _file_list_view->selectionModel()->selectedRows(0);
+        for (const QModelIndex& idx : list)
         {
-            QModelIndex idx = list.at(i);
             QString val;
-            if(false == _file_list_view->isRowHidden(i) &&  _file_list_model->getNameAtRow(idx.row(), val) )
+            if (idx.isValid()
+                && false == _file_list_view->isRowHidden(idx.row())
+                && _file_list_model->getNameAtRow(idx.row(), val))
             {
                 sl.append(val);
             }
@@ -178,12 +180,13 @@ void FileTabWidget::unload_all_visible()
     }
     else
     {
-        QModelIndexList list = _file_list_view->selectionModel()->selectedIndexes();
-        for(int i =0; i<list.length(); i++)
+        QModelIndexList list = _file_list_view->selectionModel()->selectedRows(0);
+        for (const QModelIndex& idx : list)
         {
-            QModelIndex idx = list.at(i);
             QString val;
-            if(false == _file_list_view->isRowHidden(i) &&  _file_list_model->getNameAtRow(idx.row(), val) )
+            if (idx.isValid()
+                && false == _file_list_view->isRowHidden(idx.row())
+                && _file_list_model->getNameAtRow(idx.row(), val))
             {
                 sl.append(val);
             }
@@ -296,7 +299,7 @@ void FileTabWidget::ShowContextMenu(const QPoint &pos)
 
 void FileTabWidget::onDoubleClickElement(const QModelIndex idx)
 {
-    if (_load_all_btn->isEnabled())
+    if (_load_all_btn->isEnabled() && idx.isValid())
     {
         QStringList sl;
         QString val;
@@ -333,12 +336,13 @@ void FileTabWidget::setActionsAndButtonsEnabled(bool val)
 void FileTabWidget::onLoadFile()
 {
     QStringList sl;
-    QModelIndexList list = _file_list_view->selectionModel()->selectedIndexes();
-    for(int i =0; i<list.length(); i++)
+    QModelIndexList list = _file_list_view->selectionModel()->selectedRows(0);
+    for (const QModelIndex& idx : list)
     {
-        QModelIndex idx = list.at(i);
         QString val;
-        if(false == _file_list_view->isRowHidden(i) && _file_list_model->getNameAtRow(idx.row(), val) )
+        if (idx.isValid()
+            && false == _file_list_view->isRowHidden(idx.row())
+            && _file_list_model->getNameAtRow(idx.row(), val))
         {
             sl.append(val);
         }
@@ -351,12 +355,13 @@ void FileTabWidget::onLoadFile()
 void FileTabWidget::onUnloadFile()
 {
     QStringList sl;
-    QModelIndexList list = _file_list_view->selectionModel()->selectedIndexes();
-    for(int i =0; i<list.length(); i++)
+    QModelIndexList list = _file_list_view->selectionModel()->selectedRows(0);
+    for (const QModelIndex& idx : list)
     {
-        QModelIndex idx = list.at(i);
         QString val;
-        if(false == _file_list_view->isRowHidden(i) && _file_list_model->getNameAtRow(idx.row(), val) )
+        if (idx.isValid()
+            && false == _file_list_view->isRowHidden(idx.row())
+            && _file_list_model->getNameAtRow(idx.row(), val))
         {
             sl.append(val);
         }
@@ -438,20 +443,23 @@ void FileTabWidget::addCustomContext(QString label)
 
 void FileTabWidget::onCustomContext()
 {
-    QStringList sl;
-    QModelIndexList list = _file_list_view->selectionModel()->selectedIndexes();
-    for(int i =0; i<list.length(); i++)
+    QAction *act = qobject_cast<QAction *>(sender());
+    if (act == nullptr)
     {
-        QModelIndex idx = list.at(i);
+        return;
+    }
+
+    QStringList sl;
+    QModelIndexList list = _file_list_view->selectionModel()->selectedRows(0);
+    for (const QModelIndex& idx : list)
+    {
         QString val;
-        
-        //if(false == _file_list_view->isRowHidden(i) &&  
-        if(_file_list_model->getNameAtRow(idx.row(), val) )
+
+        if (idx.isValid() && _file_list_model->getNameAtRow(idx.row(), val))
         {
             sl.append(val);
         }
     }
-    QAction *act = qobject_cast<QAction *>(sender());
     emit customContext(act->text(), sl);
 }
 
@@ -485,6 +493,12 @@ void FileTabWidget::addCustomButtonRow(QString label, QString label2)
 
 void FileTabWidget::onCustomButton()
 {
+    QPushButton *btn = qobject_cast<QPushButton *>(sender());
+    if (btn == nullptr)
+    {
+        return;
+    }
+
     QStringList sl;
     if(_radio_all_files->isChecked())
     {
@@ -492,21 +506,19 @@ void FileTabWidget::onCustomButton()
     }
     else
     {
-        QModelIndexList list = _file_list_view->selectionModel()->selectedIndexes();
-        for(int i =0; i<list.length(); i++)
+        QModelIndexList list = _file_list_view->selectionModel()->selectedRows(0);
+        for (const QModelIndex& idx : list)
         {
-            QModelIndex idx = list.at(i);
             QString val;
-            //if(false == _file_list_view->isRowHidden(i))
+            if (idx.isValid())
             {
-                if(_file_list_model->getNameAtRow(idx.row(), val))
+                if (_file_list_model->getNameAtRow(idx.row(), val))
                 {
                     sl.append(val);
                 }
             }
         }
     }
-    QPushButton *btn = qobject_cast<QPushButton *>(sender());
     emit customButton(btn->text(), sl);
 }
 

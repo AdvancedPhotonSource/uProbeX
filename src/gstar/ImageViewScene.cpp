@@ -590,7 +590,11 @@ void ImageViewScene::sceneSelectionChanged()
         QList<QGraphicsItem*> sItems = selectedItems();
         foreach(QGraphicsItem * item, sItems)
         {
-            AbstractGraphicsItem* tItem = (AbstractGraphicsItem*)item;
+            AbstractGraphicsItem* tItem = dynamic_cast<AbstractGraphicsItem*>(item);
+            if (tItem == nullptr)
+            {
+                continue;
+            }
             AbstractGraphicsItem* parent = tItem->parent();
             if (parent != nullptr)
             {

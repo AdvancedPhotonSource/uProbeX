@@ -59,9 +59,14 @@ public:
 
     //---------------------------------------------------------------------------
 
-    const BlueskyPlan& item(int row)
+    bool item(int row, BlueskyPlan& plan) const
     {
-        return _data.at(row);
+        if (row < 0 || row >= static_cast<int>(_data.size()))
+        {
+            return false;
+        }
+        plan = _data[row];
+        return true;
     }
 
     //---------------------------------------------------------------------------
@@ -88,7 +93,13 @@ public:
                 int srow, scol;
                 QMap<int,  QVariant> roleDataMap;
                 stream >> srow >> scol >> roleDataMap;
-                emit moveScanRow(srow - _last_finished_idx, parent.row() - _last_finished_idx);
+                const int source_row = srow - _last_finished_idx;
+                const int destination_row = parent.row() - _last_finished_idx;
+                if (source_row < 0 || destination_row < 0)
+                {
+                    return false;
+                }
+                emit moveScanRow(source_row, destination_row);
             }
             
         }
@@ -108,7 +119,13 @@ public:
         }
         endMoveRows();
         */
-        emit moveScanRow(srcParent.row() - _last_finished_idx, dstParent.row() - _last_finished_idx);
+        const int source_row = srcParent.row() - _last_finished_idx;
+        const int destination_row = dstParent.row() - _last_finished_idx;
+        if (source_row < 0 || destination_row < 0)
+        {
+            return false;
+        }
+        emit moveScanRow(source_row, destination_row);
         return true;
     }
 

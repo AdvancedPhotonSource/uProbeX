@@ -158,6 +158,10 @@ PeriodicTableWidget::~PeriodicTableWidget()
 void PeriodicTableWidget::button_pressed()
 {
     QPushButton* btn = qobject_cast<QPushButton*>(sender());
+    if (btn == nullptr)
+    {
+        return;
+    }
     emit onSelect(btn->text());
     this->hide();
 }

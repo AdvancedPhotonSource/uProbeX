@@ -673,10 +673,12 @@ void MapsWorkspaceFilesWidget::onCustomButton(const QString& context_label, cons
 
 void MapsWorkspaceFilesWidget::onPerPixelProcessList(const QStringList& file_list)
 {
-    if (_model != nullptr)
+    if (_model == nullptr)
     {
-        _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
+        return;
     }
+
+    _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
     onCloseModel(file_list, MODEL_TYPE::MAPS_H5);
     _per_pixel_fit_widget->updateFileList(file_list);
     _per_pixel_fit_widget->show();
@@ -686,10 +688,12 @@ void MapsWorkspaceFilesWidget::onPerPixelProcessList(const QStringList& file_lis
 
 void MapsWorkspaceFilesWidget::onPerPixelProcessListAnalyzed(const QStringList& file_list)
 {
-    if (_model != nullptr)
+    if (_model == nullptr)
     {
-        _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
+        return;
     }
+
+    _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
     onCloseModel(file_list, MODEL_TYPE::MAPS_H5);
     QStringList nfile_list = file_list;
     // for each files replace .mda.h5[0-n] to .mda and remove duplicates
@@ -724,6 +728,11 @@ void MapsWorkspaceFilesWidget::onPerPixelProcessListAnalyzed(const QStringList& 
 
 void MapsWorkspaceFilesWidget::onBatchRoiList(const QStringList& file_list)
 {
+    if (_model == nullptr)
+    {
+        return;
+    }
+
     std::map<QString, std::string> map_set;
     std::unordered_map<QString, QFileInfo> roi_map;
     for (auto& itr : file_list)
@@ -768,11 +777,13 @@ void MapsWorkspaceFilesWidget::onBatchRoiList(const QStringList& file_list)
 
 void MapsWorkspaceFilesWidget::onGenScanArea(const QStringList& file_list)
 {
-    if(_model!= nullptr)
+    if (_model == nullptr)
     {
-        _gen_scan_vlm_widget.setDir(_model->get_directory_name());
-        _gen_scan_vlm_widget.updateFileList(_model->get_hdf5_file_list());
+        return;
     }
+
+    _gen_scan_vlm_widget.setDir(_model->get_directory_name());
+    _gen_scan_vlm_widget.updateFileList(_model->get_hdf5_file_list());
     _gen_scan_vlm_widget.show();
 }
 

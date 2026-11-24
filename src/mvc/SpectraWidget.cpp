@@ -773,7 +773,10 @@ void SpectraWidget::disconnectMarkers()
 void SpectraWidget::handleMarkerClicked()
 {
     QLegendMarker* marker = qobject_cast<QLegendMarker*> (sender());
-    Q_ASSERT(marker);
+    if (marker == nullptr || marker->series() == nullptr)
+    {
+        return;
+    }
 
     switch (marker->type())
     {

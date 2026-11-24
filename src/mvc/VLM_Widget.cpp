@@ -1172,8 +1172,12 @@ void VLM_Widget::createCalibrationTab()
 void VLM_Widget::CallPythonFunc()
 {
 
-   QAction *action = (QAction *)sender();
-   std::shared_ptr<RegionCaller> prc = m_actionMap[action];
+   QAction* action = qobject_cast<QAction*>(sender());
+   if(action == nullptr || false == m_actionMap.contains(action))
+   {
+      return;
+   }
+   std::shared_ptr<RegionCaller> prc = m_actionMap.value(action);
 
    if(prc)
    {
@@ -2947,7 +2951,6 @@ void VLM_Widget::loadScanRegionLinks(QString dir)
          QString lastEl = rootJson.value(STR_LIVE_BACKGROUND_ELEMENT).toString();
          m_imageViewWidget->setLabel(lastEl);
          onElementSelect(lastEl, 0);
-         QCoreApplication::processEvents();
       }
    }
 
