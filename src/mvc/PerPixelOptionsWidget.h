@@ -72,7 +72,7 @@ public:
     void setExportOptionsVisible(bool val) {_saving_grp->setVisible(val);}
 
     template <typename T_real>
-    void updateAnalysisJob(data_struct::Analysis_Job<T_real>& analysis_job)
+    bool updateAnalysisJob(data_struct::Analysis_Job<T_real>& analysis_job)
     {
         if (_proc_roi->isChecked())
         {
@@ -142,7 +142,7 @@ public:
                 catch (...)
                 {
                     QMessageBox::warning(this, "Bad detectors", "Could not parse detectors. For range use 'num:max' ");
-                    return;
+                    return false;
                 }
             }
             else
@@ -154,14 +154,14 @@ public:
                 catch (...)
                 {
                     QMessageBox::warning(this, "Bad detectors", "Could not parse detectors. Please enter number for single detector, or use ',' for list of detectors. ");
-                    return;
+                    return false;
                 }
             }
         }
         else
         {
             QMessageBox::warning(this, "No detectors listed", "Please enter detctors ',' separated");
-            return;
+            return false;
         }
 
         QModelIndex parent = QModelIndex();
@@ -183,6 +183,7 @@ public:
         }
         _progressBarFiles->setRange(0, _total_file_range);
 
+        return true;
     }
 
     Callback_Func_Status_Def status_callback_func;

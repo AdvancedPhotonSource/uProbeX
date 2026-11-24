@@ -54,6 +54,15 @@ public:
    /** Open the ROI dialog for the currently displayed analyzed dataset. */
    bool openRoiDialog();
 
+   /**
+    * Detach every display widget from its model and drop the cached model
+    * pointers. Must be called before anything frees the workspace's models out
+    * from under this widget (batch export unloads them all), or _mda_widget,
+    * _vlm_widget and the three maps are left holding freed pointers that any
+    * subsequent click dereferences.
+    */
+   void detachAllModels();
+
 signals:
 
 	void widgetClosed();

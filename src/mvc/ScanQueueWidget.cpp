@@ -271,16 +271,30 @@ void ScanQueueWidget::on_remove_scan()
             // The queue can be reset by a network update while the modal message
             // box is open. Re-read the selection rather than using stale indexes.
             QModelIndexList selectedIndexes = _scan_queue_table_view->selectionModel()->selectedRows();
-            for (int i = selectedIndexes.count() - 1; i >= 0; i--)
+
+            // Resolve every queue position up front. Each onRemoveScan() is a
+            // direct call that ends in getQueuedScans() -> setAllData(), which
+            // resets the model and can change get_finished_idx(); re-reading the
+            // offset on later iterations would then delete unselected scans.
+            // Removing from the highest position down keeps the lower positions
+            // valid, since QServer's queue_item_remove does not shift them.
+            std::vector<int> queue_rows;
+            const int finished_idx = _scan_queue_table_model->get_finished_idx();
+            for (int i = 0; i < selectedIndexes.count(); i++)
             {
-                QModelIndex index = selectedIndexes[i];
-                const int queue_row = index.row() - _scan_queue_table_model->get_finished_idx();
+                const QModelIndex& index = selectedIndexes[i];
+                const int queue_row = index.row() - finished_idx;
                 if (index.isValid()
                     && queue_row >= 0
                     && (_scan_queue_table_model->flags(index) & Qt::ItemIsEditable))
                 {
-                    emit onRemoveScan(queue_row);
+                    queue_rows.push_back(queue_row);
                 }
+            }
+            std::sort(queue_rows.begin(), queue_rows.end(), std::greater<int>());
+            for (int queue_row : queue_rows)
+            {
+                emit onRemoveScan(queue_row);
             }
         }
         

@@ -30,6 +30,7 @@ public:
         _headers = "Type";
         _decimalPreci = Preferences::inst()->getValue(STR_PRF_DecimalPrecision).toInt();
         _last_finished_idx = 0;
+        _has_running_plan = false;
     }
 
     //---------------------------------------------------------------------------
@@ -292,12 +293,20 @@ public:
             return Qt::NoItemFlags;
         }
         
-        if(index.row() < _data.size())
+        if(index.row() >= 0 && index.row() < (int)_data.size())
         {
             if(_data.at(index.row()).result.exit_status.length() > 0)
             {
                 return  Qt::ItemIsEnabled | Qt::ItemIsSelectable;
             }
+        }
+
+        // The running plan sits in the row just before the queue and has no
+        // exit_status yet, so the check above lets it through. It is not in the
+        // server's queue and must not be moved, renamed or removed.
+        if(_has_running_plan && index.row() == _last_finished_idx - 1)
+        {
+            return Qt::ItemIsEnabled | Qt::ItemIsSelectable;
         }
 
         if(index.column() == 0)
@@ -311,7 +320,17 @@ public:
 
     void setAllData(std::vector<BlueskyPlan> &finished_plans, std::vector<BlueskyPlan> &queued_plans, BlueskyPlan &running_plan)
     {
+        // Everything that converts a view row into a QServer queue position does
+        // row - get_finished_idx(). The running plan occupies a row of its own
+        // between the finished and queued blocks but is NOT part of the server's
+        // "items" queue, so it has to be counted here or every position is off
+        // by one while a scan is running.
         _last_finished_idx = finished_plans.size();
+        _has_running_plan = (running_plan.type.length() > 0);
+        if(_has_running_plan)
+        {
+            _last_finished_idx++;
+        }
         beginResetModel();
         _data.clear();
         for(auto itr : finished_plans)
@@ -418,7 +437,11 @@ signals:
 
 private:
     int _last_finished_idx;
-    
+
+    // True when _data holds a running-plan row between the finished and queued
+    // blocks. Used by flags() to keep that row out of move/remove/edit.
+    bool _has_running_plan;
+
     std::vector<BlueskyPlan> _data;
 
     std::map<QString, QString> _uuid_to_filename_map;

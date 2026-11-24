@@ -130,9 +130,14 @@ QImage ImageViewWidget::generate_img(ArrayXXr<float>& int_img, QVector<QRgb>& co
     {
         if (props.global_contrast)
         {
-            // normalize contrast
-            counts_max = counts_min + ((counts_max - counts_min) * props.contrast_max);
-            counts_min = counts_min + ((counts_max - counts_min) * props.contrast_min);
+            // normalize contrast. Both percentages apply to the original span,
+            // so it has to be captured first - assigning counts_max before
+            // reading it again made the min handle scale the already narrowed
+            // range, moving the low limit whenever the high handle was dragged.
+            const float base = counts_min;
+            const float span = counts_max - counts_min;
+            counts_max = base + (span * props.contrast_max);
+            counts_min = base + (span * props.contrast_min);
         }
         else
         {

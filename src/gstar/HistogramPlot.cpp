@@ -229,7 +229,16 @@ void HistogramPlot::set_min_max_lines(qreal minCoef, qreal maxCoef)
 
     _min_line = minCoef;
     _max_line = maxCoef;
-    drawHistogram();
+    // Request a repaint instead of painting here. drawHistogram() builds a
+    // QPainter on m_widget, which is only legal inside a paint event - the
+    // eventFilter above calls it for QEvent::Paint. MinMaxSlider emits on every
+    // tick of a drag, so calling it directly produced a stream of
+    // "QWidget::paintEngine: Should no longer be called" / "Painter not active"
+    // warnings and drew nothing.
+    if (m_widget != nullptr)
+    {
+        m_widget->update();
+    }
 
 }
 

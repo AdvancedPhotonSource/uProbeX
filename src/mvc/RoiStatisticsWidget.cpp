@@ -10,6 +10,17 @@
 #include <QScreen>
 
 //---------------------------------------------------------------------------
+
+// Roi pixel lists are not guaranteed to fit the map being measured: a roi loaded
+// from a .r0i written against a larger scan, or a scaler saved at a different
+// scan size than the counts, both produce coordinates past the end of the array.
+// Eigen does not bounds check in release builds, so check before indexing.
+static inline bool array_contains(const data_struct::ArrayXXr<float>& arr, int row, int col)
+{
+    return row >= 0 && col >= 0 && row < (int)arr.rows() && col < (int)arr.cols();
+}
+
+//---------------------------------------------------------------------------
 enum HEADER_NAME { ROI_Name=0, MapName=1, SumCnts=2, MeanCts=3, MedianCts=4, StdDevCts=5, SumUgcm2=6, MeanUg=7, MedianUg=8, StdDevUg=9, Area=10, MinCnts=11, MinPixel=12, MaxCnts=13, MaxPixel=14, Min_ugcm2=15, Max_ugcm2=16, Num_Spectra=17, TotalConcentrationCts=18, TotalConcentrationUg=19, TotalContentUg=20 };
 //---------------------------------------------------------------------------
 
@@ -72,6 +83,10 @@ void RoiStatisticsWidget::_insert_item(QString roiName,
 
 	for(auto pitr : roi_pixels)
 	{
+		if(false == array_contains(img, pitr.second, pitr.first))
+		{
+			continue;
+		}
 		double val = img(pitr.second, pitr.first);
 		sum_cts += val;
 		min_cts = std::min(val,min_cts);
@@ -85,7 +100,7 @@ void RoiStatisticsWidget::_insert_item(QString roiName,
 			max_pixel = pitr;
 		}
 		cts_arr[j] = val;
-		if(hasNorm)
+		if(hasNorm && array_contains(*normalizer, pitr.second, pitr.first))
 		{
 			double ug = (val / (*normalizer)(pitr.second, pitr.first) / calib_val);
 			sum_ugcm2 += ug;
@@ -95,31 +110,47 @@ void RoiStatisticsWidget::_insert_item(QString roiName,
 		}
 		j++;
 	}
-	double mean_cts = sum_cts / (double)roi_pixels.size();
-	double mean_ug = sum_ugcm2 / (double)roi_pixels.size();
+
+	// j, not roi_pixels.size(): pixels outside the map were skipped above. An
+	// empty roi (the user accepts the segmentation dialog without painting) or
+	// a roi entirely off this map leaves j == 0, and a zero length Eigen array
+	// has a null data pointer, so median_cts = cts_arr(0) would segfault.
+	const int num_valid = j;
+	if(num_valid == 0)
+	{
+		_table_widget->setItem(i, Area, new QTableWidgetItem(QString::number(area)));
+		return;
+	}
+
+	double mean_cts = sum_cts / (double)num_valid;
+	double mean_ug = sum_ugcm2 / (double)num_valid;
 	for(auto pitr : roi_pixels)
 	{
+		if(false == array_contains(img, pitr.second, pitr.first))
+		{
+			continue;
+		}
 		double val = img(pitr.second, pitr.first);
 		std_dev_cts += pow((val - mean_cts), 2);
-		if(hasNorm)
+		if(hasNorm && array_contains(*normalizer, pitr.second, pitr.first))
 		{
 			double ug = (val / (*normalizer)(pitr.second, pitr.first) / calib_val);
 			std_dev_ug +=  pow((ug - mean_ug), 2);
 		}
 	}
-	std_dev_cts = sqrtf(std_dev_cts / (double)roi_pixels.size());
+	std_dev_cts = sqrtf(std_dev_cts / (double)num_valid);
 	if(hasNorm)
 	{
-		std_dev_ug = sqrtf(std_dev_ug / (double)roi_pixels.size());
-		std::sort(ug_arr.begin(), ug_arr.end(), [](float const& t1, float const& t2) { return t1 < t2; });
-	    int idx = ug_arr.size() / 2;
+		std_dev_ug = sqrtf(std_dev_ug / (double)num_valid);
+		std::sort(ug_arr.begin(), ug_arr.begin() + num_valid, [](float const& t1, float const& t2) { return t1 < t2; });
+	    int idx = num_valid / 2;
    		median_ug = ug_arr(idx);
 	}
-	
-	std::sort(cts_arr.begin(), cts_arr.end(), [](float const& t1, float const& t2) { return t1 < t2; });
-    int idx = cts_arr.size() / 2;
+
+	std::sort(cts_arr.begin(), cts_arr.begin() + num_valid, [](float const& t1, float const& t2) { return t1 < t2; });
+    int idx = num_valid / 2;
     median_cts = cts_arr(idx);
-	
+
 	QString str_min_pixel = QString::number(min_pixel.second) + " | " + QString::number(min_pixel.first);
 	QString str_max_pixel = QString::number(max_pixel.second) + " | " + QString::number(max_pixel.first);
 	_table_widget->setItem(i, SumCnts, new QTableWidgetItem(QString::number(sum_cts)));

@@ -462,8 +462,10 @@ void LiveMapsElementsWidget::saveHistory()
             }
             if(_finished_scans.size() > 0)
             {
-                std::map<QString, QString> uuid_link_map;
-                _scan_queue_widget->ScanQueueWidget::get_uuid_links();
+                // The return value used to be discarded into a stray call and
+                // the local left empty, so the filename column in the exported
+                // history CSV was always blank.
+                const std::map<QString, QString>& uuid_link_map = _scan_queue_widget->get_uuid_links();
             
                 if (file.open(QIODevice::WriteOnly | QIODevice::Text))
                 {

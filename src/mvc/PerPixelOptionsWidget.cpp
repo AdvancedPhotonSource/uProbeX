@@ -18,6 +18,9 @@ PerPixelOptionsWidget::PerPixelOptionsWidget(QWidget *parent) : QWidget(parent)
     _cur_file = 0;
     _cur_block = 0;
     _total_blocks = 0;
+    // updateAnalysisJob() can bail out before it ever sets this (bad detector
+    // string, no files picked), and setStoped()/setStatusDone() read it anyway.
+    _total_file_range = 0;
     _canceled = false;
     status_callback_func = std::bind(&PerPixelOptionsWidget::status_callback, this, std::placeholders::_1, std::placeholders::_2);
     createLayout();

@@ -795,7 +795,13 @@ void MapsElementsWidget::openImageSegDialog()
         _img_seg_diag.setColorMap(_selected_colormap);
         _img_seg_diag.setImageData(fit_counts);
         _img_seg_diag.setModel(_model);
-        
+
+        // The dialog is a member that survives between presses, and setImageData
+        // only resets the image list. Without this, a second press appends a
+        // second copy of every roi, so Accept writes back 2N duplicates and
+        // reports a wrong roi count to the file list.
+        _img_seg_diag.clear_all_rois();
+
         // add any roi's that were loaded.
         std::vector<gstar::RoiMaskGraphicsItem*> roi_list;
         QImage i;
@@ -1241,6 +1247,19 @@ void MapsElementsWidget::setModel(std::shared_ptr<MapsH5Model> model)
             disconnect(_model.get(), &MapsH5Model::model_int_spec_updated, _spectra_widget, &FitSpectraWidget::replot_integrated_spectra);
             disconnect(_model.get(), &MapsH5Model::export_requested, this, &MapsElementsWidget::on_export_images);
         }
+        // Both dialogs are modeless and outlive the dataset they were opened
+        // for. _img_seg_diag's Accept reads whatever _model is at that moment,
+        // so leaving it up across a dataset switch wiped the new dataset's rois
+        // and saved the old dataset's masks over its .r0i file.
+        _img_seg_diag.hide();
+        _img_seg_diag.clear_all_rois();
+        _img_seg_diag.clear_image();
+        if (_roi_stats_diag != nullptr)
+        {
+            _roi_stats_diag->hide();
+            _roi_stats_diag->clear_all();
+        }
+
         _normalizer = nullptr;
         _calib_curve = nullptr;
         _model = model;

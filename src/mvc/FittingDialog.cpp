@@ -26,6 +26,9 @@ FittingDialog::FittingDialog(QWidget *parent) : QDialog(parent)
     _canceled = false;
     _running = false;
     _custom_background = false;
+    // status_callback() compares against this on the very first callback, and
+    // runProcessing() feeds it to the progress bar before any fit has set it.
+    _total_itr = 0;
     _elements_to_fit = nullptr;
     _param_fit_routine.set_update_coherent_amplitude_on_fit(false);
     _param_fit_routine.set_optimizer(&_nlopt_optimizer);

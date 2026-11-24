@@ -118,8 +118,10 @@ void ImageViewWidgetCompact::clickZoomIn()
 void ImageViewWidgetCompact::clickZoomOriginal()
 {
 
+    // setCurrentText("100") matches the existing preset, so it changes
+    // currentIndex and emits currentIndexChanged -> zoomValueChanged already.
+    // Calling it again by hand just re-runs the work.
     m_zoomPercent->setCurrentText("100");
-    zoomValueChanged(0);
 
 }
 
@@ -838,7 +840,13 @@ void ImageViewWidgetCompact::zoomValueChanged(int val)
     bool isOK = false;
     qreal value = m_zoomPercent->currentText().toFloat(&isOK);
     if (!isOK || value < 100 || value > 800) {
-        m_zoomPercent->removeItem(m_zoomPercent->currentIndex());
+        // Do NOT removeItem() here: this is the combo's own currentIndexChanged
+        // handler, so deleting the current row makes the combo select the next
+        // one and re-emit, re-entering this slot. The shared toolbar seeds
+        // 50/25/12.5, which all fail the test below, so one click on "50" used
+        // to cascade and permanently strip three presets for the session.
+        // Just put the real zoom back in the edit box; updateZoomPercentage()
+        // brackets its write with disconnect/reconnect.
         updateZoomPercentage();
         return;
     }

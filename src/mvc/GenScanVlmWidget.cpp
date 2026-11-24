@@ -182,6 +182,14 @@ void GenScanVlmWidget::_clear_regions()
 
 void GenScanVlmWidget::runProcessing()
 {
+    if (_processing)
+    {
+        return;
+    }
+    // _btn_scan is this slot's own trigger and was left enabled. The loop below
+    // never pumps events, so a double-click's second release is dispatched once
+    // this returns and runs the whole scan again.
+    _btn_scan->setEnabled(false);
     _btn_gen->setEnabled(false);
     _processing = true;
 
@@ -342,7 +350,8 @@ void GenScanVlmWidget::runProcessing()
     _dataset_calib_map["D"] = d_marker;
 
     _processing = false;
-    _btn_gen->setEnabled(true);  
+    _btn_scan->setEnabled(true);
+    _btn_gen->setEnabled(true);
 
 }
 

@@ -383,7 +383,10 @@ void FitSpectraWidget::on_width_multi_changed(data_struct::Fit_Element_Map<doubl
 void FitSpectraWidget::onSettingsDialog()
 {
 
-    SpectraWidgetSettingsDialog *settings_dialog = new SpectraWidgetSettingsDialog();
+    // Stack allocated: this used to be a parentless new that was never deleted,
+    // leaking a dialog and its child widgets on every press of the gear button.
+    SpectraWidgetSettingsDialog settings_dialog_obj;
+    SpectraWidgetSettingsDialog *settings_dialog = &settings_dialog_obj;
     settings_dialog->exec();
     if (settings_dialog->isAccepted())
     {
@@ -1266,8 +1269,19 @@ void FitSpectraWidget::Fit_ROI_Spectra_Click()
             QString roi_override_name = tmp_dir.absolutePath() + QDir::separator() +"maps_fit_parameters_override_"+roi_file_name+".txt"+QString::number(detector_num);
             io::file::save_optimized_fit_params(tmp_dir.absolutePath().toStdString(), roi_file_name.toStdString(), detector_num, result, new_fit_params, (Spectra<double>*)roi_spec, &elements_to_fit);
             //io::file::aps::create_detector_fit_params_from_avg(roi_override_name.toStdString(), *new_fit_params, detector_num);
-            _param_override->fit_params.update_and_add_values(new_fit_params);
-            io::file::aps::save_parameters_override(roi_override_name.toStdString(), _param_override);
+            // _param_override is null for a dataset with no override file, and is
+            // reset to null on unload, while _elements_to_fit can be non-null on
+            // its own (add_element() creates _owned_elements_to_fit).
+            if (_param_override != nullptr)
+            {
+                _param_override->fit_params.update_and_add_values(new_fit_params);
+                io::file::aps::save_parameters_override(roi_override_name.toStdString(), _param_override);
+            }
+            else
+            {
+                logW << "No parameter override loaded for this dataset; "
+                     << "fit results were saved but the override file was not updated.\n";
+            }
             // open file location
             tmp_dir.cd("output");
             if (false == QDesktopServices::openUrl(QUrl::fromLocalFile(tmp_dir.absolutePath())))

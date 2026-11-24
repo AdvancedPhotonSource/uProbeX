@@ -37,6 +37,9 @@ public:
 
    void update_file_list() {if(_imgStackControllWidget!= nullptr){_imgStackControllWidget->update_file_list();}}
 
+   /** Detach the display widgets before the workspace's models are freed. */
+   void detach_all_models() {if(_imgStackControllWidget!= nullptr){_imgStackControllWidget->detachAllModels();}}
+
    MapsWorkspaceModel* get_model(){ return _mapsWorkspaceModel.get();}
 
    // Top level window for this workspace. Null once the user has closed it.

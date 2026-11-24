@@ -83,8 +83,14 @@ void PerPixelFitWidget::runProcessing()
     _analysis_job->output_dir = _analysis_job->dataset_directory;
 
     // Everything that reads a widget stays here, on the GUI thread.
+    // Validate before marking the widget running: updateAnalysisJob() warns and
+    // bails on a bad detector string, and starting the worker anyway ran a fit
+    // over an empty job and then reported progress against a range never set.
+    if (false == _optionsWidget->updateAnalysisJob<double>(*_analysis_job))
+    {
+        return;
+    }
     _optionsWidget->setRunning();
-    _optionsWidget->updateAnalysisJob<double>(*_analysis_job);
 
     data_struct::Analysis_Job<double>* analysis_job = _analysis_job.get();
     Callback_Func_Status_Def* status_func = &_optionsWidget->status_callback_func;

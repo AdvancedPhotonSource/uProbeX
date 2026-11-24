@@ -108,6 +108,15 @@ void ScanRegionLinkDialog::_createLayout()
 void ScanRegionLinkDialog::setAvailScans(std::map<QString, BlueskyPlan> * avail_scans) 
 {
 	 _avail_scans = avail_scans;
+	 if(avail_scans == nullptr)
+	 {
+		_scan_type->clear();
+		return;
+	 }
+	 // _scan_type is wired to onScanChanged, so clear() and each insertItem()
+	 // would re-enter that slot while the list is half rebuilt - and this runs
+	 // again on every Update press. Rebuild quietly, then fire one update.
+	 const bool was_blocked = _scan_type->blockSignals(true);
 	 int i=0;
 	 _scan_type->clear();
 	 for(auto itr : *avail_scans)
@@ -116,6 +125,8 @@ void ScanRegionLinkDialog::setAvailScans(std::map<QString, BlueskyPlan> * avail_
 		i++;
 	 }
 	 _loadLinkProfile();
+	 _scan_type->blockSignals(was_blocked);
+	 onScanChanged(_scan_type->currentText());
 }
 //---------------------------------------------------------------------------
 

@@ -134,6 +134,9 @@ void MapsWorkspaceFilesWidget::setModel(MapsWorkspaceModel *model)
         disconnect(_model, &MapsWorkspaceModel::doneLoadingMDA, this, &MapsWorkspaceFilesWidget::updatedMDA);
         disconnect(_model, &MapsWorkspaceModel::doneLoadingVLM, this, &MapsWorkspaceFilesWidget::updatedVLM);
         disconnect(_model, &MapsWorkspaceModel::doneLoadingImgDat, this, &MapsWorkspaceFilesWidget::updatedHDF);
+        // doneLoadingROIS was connected below but never dropped here, so the old
+        // model could still drive updateROIS() after the swap.
+        disconnect(_model, &MapsWorkspaceModel::doneLoadingROIS, this, &MapsWorkspaceFilesWidget::updateROIS);
         disconnect(_model, &MapsWorkspaceModel::doneUnloading, this, &MapsWorkspaceFilesWidget::clearLists);
         //disconnect(_model, &MapsWorkspaceModel::newFitParamsFileLoaded, this, &MapsWorkspaceFilesWidget::loadedFitParams);
 	}
@@ -201,6 +204,11 @@ void MapsWorkspaceFilesWidget::updatedHDF()
 
 void MapsWorkspaceFilesWidget::updateROIS()
 {
+    // setModel(nullptr) detaches this widget before the model is destroyed.
+    if (_model == nullptr)
+    {
+        return;
+    }
     _h5_tab_widget->set_roi_num_list(_model->get_roi_num_list());
     _mda_tab_widget->set_roi_num_list(_model->get_roi_num_list());
 }

@@ -21,9 +21,12 @@ ContrastDialog::ContrastDialog(QWidget* parent) : QDialog(parent)
 
 	QHBoxLayout* hbox = new QHBoxLayout();
 	_btn_accept = new QPushButton("Accept");
-	connect(_btn_accept, &QPushButton::pressed, this, &ContrastDialog::on_accepted);
+	// clicked, not pressed: pressed fires on mouse-down with no press/release
+	// pairing, so a press-drag-release or a stray double-click re-runs
+	// on_accepted(), which drives a full map regeneration before the dialog hides.
+	connect(_btn_accept, &QPushButton::clicked, this, &ContrastDialog::on_accepted);
 	_btn_cancel = new QPushButton("Cancel");
-	connect(_btn_cancel, &QPushButton::pressed, this, &ContrastDialog::on_rejected);
+	connect(_btn_cancel, &QPushButton::clicked, this, &ContrastDialog::on_rejected);
 	hbox->addWidget(_btn_accept);
 	hbox->addWidget(_btn_cancel);
 

@@ -15,6 +15,7 @@
 #include <QMdiArea>
 #include <QMdiSubWindow>
 #include <QFileInfo>
+#include <QTimer>
 
 #include <core/uProbeX.h>
 #include <mvc/AbstractWindowController.h>
@@ -414,6 +415,8 @@ void uProbeX::batchPerPixel()
             MapsWorkspaceModel* model =  controller->get_model();
             if(model != nullptr)
             {
+                // Detach the display widgets before freeing the models they point at.
+                controller->detach_all_models();
                 model->unload_all_H5_Model();
                 model->unload_all_RAW_Model();
                 _per_pixel_fit_widget.setDir(model->get_directory_name().toStdString());
@@ -460,6 +463,10 @@ void uProbeX::BatchExportImages()
 
     // Each dataset is reloaded one at a time below, holding them all open would run us out of
     // memory on a large workspace.
+    // Detach first: _raw_models holds unique_ptrs, so unload_all_RAW_Model() really frees them,
+    // while the workspace window's MDA and VLM widgets keep raw pointers to the same objects.
+    // The export dialog below is modeless, so that window stays clickable the whole time.
+    controller->detach_all_models();
     model->unload_all_H5_Model();
     model->unload_all_RAW_Model();
 
@@ -1135,7 +1142,11 @@ void uProbeX::openMapsWorkspace(QString dirName)
     
     Preferences::inst()->setValue(STR_RECENT_MAPS_WORKSPACES, recentPaths);
     Preferences::inst()->save();
-    updateRecentMapsWorkspaces();
+    // Deferred: when we got here from openRecentMapsWorkspace(), the QAction
+    // that emitted triggered() is owned by _menu_recent_workspace, and
+    // updateRecentMapsWorkspaces() starts with clear(), which deletes it while
+    // QMenu is still holding that pointer to finish the emission.
+    QTimer::singleShot(0, this, &uProbeX::updateRecentMapsWorkspaces);
 
     MapsWorkspaceController* mapsWorkspaceController = new MapsWorkspaceController(this);
     connect(mapsWorkspaceController, &MapsWorkspaceController::controllerClosed, this, &uProbeX::mapsControllerClosed);
@@ -1326,6 +1337,12 @@ bool uProbeX::saveActivatedXmlRequired()
 void uProbeX::upgradeV9Rois()
 {
     QString dirName = QFileDialog::getExistingDirectory(this, "Open Maps workspace", ".", FILE_DIALOG_OPTIONS | QFileDialog::ShowDirsOnly);
+    // Cancelling returns an empty string, and QDir("") is the process working
+    // directory - the dialog's Convert button would mkdir and rename in there.
+    if (dirName.isEmpty())
+    {
+        return;
+    }
     _upgradeRoiDialog.setConvertFunc(ConverFuncs::v9_V10);
     _upgradeRoiDialog.setDirectory(QDir(dirName));
     _upgradeRoiDialog.show();    
@@ -1336,6 +1353,11 @@ void uProbeX::upgradeV9Rois()
 void uProbeX::convertRoisToMca()
 {
     QString dirName = QFileDialog::getExistingDirectory(this, "Open Maps workspace", ".", FILE_DIALOG_OPTIONS | QFileDialog::ShowDirsOnly);
+    // Cancelling returns an empty string; QDir("") is the working directory.
+    if (dirName.isEmpty())
+    {
+        return;
+    }
     _upgradeRoiDialog.setConvertFunc(ConverFuncs::V10_MCA);
     _upgradeRoiDialog.setDirectory(QDir(dirName));
     _upgradeRoiDialog.show();    

@@ -11,6 +11,20 @@
 #include "preferences/Preferences.h"
 #include "stats/correlation_coefficient.h"
 
+//---------------------------------------------------------------------------
+
+// Motor axis arrays are not guaranteed to match the counts map: a dataset can
+// have no x_axis/y_axis at all, or axes shorter than the scan. Eigen does not
+// bounds check in release, so fall back to 0 rather than reading off the end.
+static inline float axis_value_or_zero(const data_struct::ArrayXXr<float>& arr, int row, int col)
+{
+    if (row >= 0 && col >= 0 && row < (int)arr.rows() && col < (int)arr.cols())
+    {
+        return arr(row, col);
+    }
+    return 0.0f;
+}
+
  //---------------------------------------------------------------------------
 
 ScatterPlotView::ScatterPlotView(bool display_log10, bool black_background, QWidget* parent) : QWidget(parent)
@@ -231,7 +245,13 @@ void ScatterPlotView::_exportScatterPlotCSV(QString filePath)
                     
                     for (auto& itr : map_roi.pixel_list)
                     {
-                        out_stream << itr.first << "," << itr.second << "," << x_map(itr.second, itr.first) << "," << y_map(itr.second, itr.first) << "," << x_motor(0,itr.first) << ","<< y_motor(itr.second,0)<< "\n";
+                        // Rois can come from a differently sized dataset.
+                        if (itr.second < 0 || itr.first < 0
+                            || itr.second >= x_map.rows() || itr.first >= x_map.cols())
+                        {
+                            continue;
+                        }
+                        out_stream << itr.first << "," << itr.second << "," << x_map(itr.second, itr.first) << "," << y_map(itr.second, itr.first) << "," << axis_value_or_zero(x_motor, 0, itr.first) << ","<< axis_value_or_zero(y_motor, itr.second, 0)<< "\n";
                     }
                 }
                 else
@@ -244,7 +264,7 @@ void ScatterPlotView::_exportScatterPlotCSV(QString filePath)
                     {
                         for (int x = 0; x < x_map.cols(); x++)
                         {
-                            out_stream << x << "," << y << "," << x_map(y, x) << "," << y_map(y, x) << "," << x_motor(0,x) << ","<< y_motor(y,0)<< "\n";
+                            out_stream << x << "," << y << "," << x_map(y, x) << "," << y_map(y, x) << "," << axis_value_or_zero(x_motor, 0, x) << ","<< axis_value_or_zero(y_motor, y, 0)<< "\n";
                         }
                     }
                 }
@@ -498,6 +518,27 @@ bool ScatterPlotView::_getXY_Maps(data_struct::ArrayXXr<float> &x_map, data_stru
             }
         }
     }
+
+    // The two maps are selected independently and can come from different
+    // sources (fitted counts vs scalers), and a scaler saved at a different
+    // scan size than the counts is common enough that MapsH5Model::gen_image
+    // guards for it too. _updatePlot walks x_map's extents while indexing
+    // y_map, so mismatched shapes read off the end of y_map, and a zero sized
+    // map makes minCoeff()/maxCoeff() dereference a null buffer.
+    if (foundX && foundY)
+    {
+        if (x_map.rows() != y_map.rows() || x_map.cols() != y_map.cols())
+        {
+            logW << "X map (" << x_map.rows() << "x" << x_map.cols()
+                 << ") and Y map (" << y_map.rows() << "x" << y_map.cols()
+                 << ") have different dimensions, can not plot.\n";
+            return false;
+        }
+        if (x_map.size() == 0)
+        {
+            return false;
+        }
+    }
     return foundX && foundY;
 }
 
@@ -536,12 +577,26 @@ void ScatterPlotView::_updatePlot()
                 int i = 0;
                 for (auto& itr : map_roi.pixel_list)
                 {
+                    // Rois can be drawn against a different dataset than the one
+                    // being plotted, so their pixels are not guaranteed to land
+                    // on this map. x_map and y_map agree in size by now.
+                    if (itr.second < 0 || itr.first < 0
+                        || itr.second >= x_map.rows() || itr.first >= x_map.cols())
+                    {
+                        continue;
+                    }
                     x_map_roi(0,i) = x_map(itr.second, itr.first);
                     y_map_roi(0,i) = y_map(itr.second, itr.first);
                     i++;
                 }
-                x_map = x_map_roi;
-                y_map = y_map_roi;
+                // Every pixel fell outside the map - nothing to plot, and
+                // minCoeff() on an empty array reads a null buffer.
+                if (i == 0)
+                {
+                    return;
+                }
+                x_map = x_map_roi.leftCols(i);
+                y_map = y_map_roi.leftCols(i);
             }
             float xMinVal = x_map.minCoeff();
             float yMinVal = y_map.minCoeff();

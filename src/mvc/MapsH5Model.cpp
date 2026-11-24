@@ -3407,9 +3407,12 @@ QImage MapsH5Model::gen_image(const GenerateImageProp& props, ArrayXXr<float>& n
             
             if (props.global_contrast)
             {
-                // normalize contrast
-                counts_max = counts_min + ((counts_max - counts_min) * props.contrast_max);
-                counts_min = counts_min + ((counts_max - counts_min) * props.contrast_min);
+                // normalize contrast. Both percentages apply to the original
+                // span, so capture it before overwriting counts_max.
+                const float base = counts_min;
+                const float span = counts_max - counts_min;
+                counts_max = base + (span * props.contrast_max);
+                counts_min = base + (span * props.contrast_min);
             }
             else
             {

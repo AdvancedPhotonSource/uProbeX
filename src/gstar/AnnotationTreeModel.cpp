@@ -164,6 +164,19 @@ QVariant AnnotationTreeModel::data(const QModelIndex& index, int role) const
 
     AbstractGraphicsItem* item = static_cast<AbstractGraphicsItem*>(index.internalPointer());
 
+    // Same guards flags() and parent() carry. A view or selection model can
+    // still hold an index whose internalPointer() was freed by a removal, and
+    // data() is reached from the next repaint.
+    if (item == nullptr)
+    {
+        return QVariant();
+    }
+
+    if (m_root->hasChild(item) == false)
+    {
+        return QVariant();
+    }
+
     QVariant var = item->data(index.row(), index.column());
 
     if(role == Qt::FontRole)
@@ -285,7 +298,11 @@ QModelIndex AnnotationTreeModel::duplicateNode(const QModelIndex& index)
        const QAbstractItemModel* mmodel = pIndex.model();
        if (mmodel != nullptr)
        {
-           QModelIndex cIndex = mmodel->index(newItem->row(), 0);
+           // newItem->row() is its row inside the group that appendNode()
+           // returned, so it has to be resolved against pIndex. Resolving it
+           // against the implicit root parent returned whatever top level group
+           // happened to sit at that row, and the caller then selected it.
+           QModelIndex cIndex = mmodel->index(newItem->row(), 0, pIndex);
 
            return cIndex;
        }
@@ -526,13 +543,20 @@ void AnnotationTreeModel::refreshModel(AbstractGraphicsItem* item)
 
 void AnnotationTreeModel::clearAll()
 {
-    // Remove all rows
-    while (rowCount(getRootModelIndex()) > 0)
+    // Wiping the whole tree invalidates every index at once, so announce it as
+    // a reset. A sequence of removeRows() calls leaves any index a view or
+    // selection model still holds pointing at freed nodes; beginResetModel()
+    // makes Qt drop even persistent indexes.
+    beginResetModel();
+    while (m_root->childCount() > 0)
     {
-        removeRows(0, 1, getRootModelIndex());
+        AbstractGraphicsItem* item = m_root->child(0);
+        m_root->removeChildAt(0);
+        delete item;
     }
     m_groups.clear();
     m_groupsCnt.clear();
+    endResetModel();
 }
 
 //---------------------------------------------------------------------------
@@ -679,8 +703,39 @@ bool AnnotationTreeModel::removeRows(int row,
       return false;
    }
 
-   // Indicate beginning of removal
-   beginRemoveRows(QModelIndex(), row, row + count - 1);
+   // Each row being dropped may itself be a group with children. Deleting it
+   // runs ~AbstractGraphicsItem -> clearChildren(), which frees those children
+   // too, so they need their own begin/endRemoveRows pair under the group -
+   // otherwise views and the selection model keep persistent indexes to freed
+   // nodes and dereference them through internalPointer() on the next repaint.
+   // This mirrors what removeRow() does for the same case.
+   for (int i = row + count - 1; i >= row; i--)
+   {
+       AbstractGraphicsItem* dItem = pItem->child(i);
+       if (dItem == nullptr)
+       {
+           continue;
+       }
+       const int childCount = dItem->childCount();
+       if (childCount > 0)
+       {
+           const QModelIndex groupIndex = index(i, 0, parent);
+           beginRemoveRows(groupIndex, 0, childCount - 1);
+           for (int c = childCount - 1; c >= 0; c--)
+           {
+               AbstractGraphicsItem* cItem = dItem->child(0);
+               if (cItem != nullptr)
+               {
+                   dItem->removeChildAt(0);
+                   delete cItem;
+               }
+           }
+           endRemoveRows();
+       }
+   }
+
+   // Indicate beginning of removal, under the real parent rather than the root.
+   beginRemoveRows(parent, row, row + count - 1);
 
    for (int i = row + count - 1; i >= row; i--)
    {
