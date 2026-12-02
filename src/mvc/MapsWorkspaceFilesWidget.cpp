@@ -59,7 +59,11 @@ void MapsWorkspaceFilesWidget::createLayout()
 
     _h5_tab_widget->addCustomContext(STR_PROCESS_ANALYZED);
     _h5_tab_widget->addCustomContext(STR_BATCH_ROI);
-    _h5_tab_widget->addCustomButtonRow(STR_PROCESS_ANALYZED, STR_BATCH_ROI);    
+    _h5_tab_widget->addCustomContext(STR_ELEMENT_STATS);
+    _h5_tab_widget->addCustomButtonRow(STR_PROCESS_ANALYZED, STR_BATCH_ROI);
+    // Analyzed data only: the statistics are computed from the element maps in
+    // img.dat, so the raw and light microscope tabs have nothing to offer here.
+    _h5_tab_widget->addCustomButtonRow(STR_ELEMENT_STATS);
     // TODO: need to implement
     //_h5_tab_widget->addCustomContext(STR_H5_EXPORT, "Export Images"); 
 
@@ -645,6 +649,10 @@ void MapsWorkspaceFilesWidget::onCustomContext(const QString& context_label, con
     {
         onBatchRoiList(file_list);
     }
+    else if (context_label == STR_ELEMENT_STATS)
+    {
+        onElementStatistics(file_list);
+    }
     else if (context_label == STR_H5_EXPORT)
     {
         //onExportImages(file_list);
@@ -670,6 +678,10 @@ void MapsWorkspaceFilesWidget::onCustomButton(const QString& context_label, cons
     else if (context_label == STR_BATCH_ROI)
     {
         onBatchRoiList(file_list);
+    }
+    else if (context_label == STR_ELEMENT_STATS)
+    {
+        onElementStatistics(file_list);
     }
     else if (context_label == STR_GEN_SCAN_AREA)
     {
@@ -778,7 +790,29 @@ void MapsWorkspaceFilesWidget::onBatchRoiList(const QStringList& file_list)
     }
     _batch_roi_fit_widget->updateFileList(roi_map);
     _batch_roi_fit_widget->show();
-    
+
+}
+
+//---------------------------------------------------------------------------
+
+void MapsWorkspaceFilesWidget::onElementStatistics(const QStringList& file_list)
+{
+    if (_model == nullptr)
+    {
+        return;
+    }
+
+    if (_element_statistics_widget == nullptr)
+    {
+        _element_statistics_widget = std::make_unique<ElementStatisticsWidget>();
+    }
+
+    // setDir() before updateFileList(): changing workspace clears the loaded
+    // rows, which would otherwise wipe the dataset list just set.
+    _element_statistics_widget->setDir(_model->get_directory_name().toStdString());
+    _element_statistics_widget->updateFileList(file_list);
+    _element_statistics_widget->show();
+    _element_statistics_widget->raise();
 }
 
 //---------------------------------------------------------------------------

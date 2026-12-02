@@ -26,6 +26,7 @@
 #include "mvc/FileTabWidget.h"
 #include "mvc/PerPixelFitWidget.h"
 #include "mvc/BatchRoiFitWidget.h"
+#include "mvc/ElementStatisticsWidget.h"
 #include <mvc/GenScanVlmWidget.h>
 
 enum class MODEL_TYPE { MAPS_H5, RAW, VLM };
@@ -99,6 +100,8 @@ public slots:
 
    void onBatchRoiList(const QStringList& file_list);
 
+   void onElementStatistics(const QStringList& file_list);
+
    void onProcessed_list_update(QStringList file_list);
 
    void onDatasetSelected(const QString name);
@@ -152,6 +155,8 @@ private:
    std::unique_ptr<PerPixelFitWidget> _per_pixel_fit_widget;
 
    std::unique_ptr<BatchRoiFitWidget> _batch_roi_fit_widget;
+
+   std::unique_ptr<ElementStatisticsWidget> _element_statistics_widget;
 
    GenScanVlmWidget _gen_scan_vlm_widget;
 
