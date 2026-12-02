@@ -18,6 +18,9 @@ PerPixelOptionsWidget::PerPixelOptionsWidget(QWidget *parent) : QWidget(parent)
     _cur_file = 0;
     _cur_block = 0;
     _total_blocks = 0;
+    // updateAnalysisJob() can bail out before it ever sets this (bad detector
+    // string, no files picked), and setStoped()/setStatusDone() read it anyway.
+    _total_file_range = 0;
     _canceled = false;
     status_callback_func = std::bind(&PerPixelOptionsWidget::status_callback, this, std::placeholders::_1, std::placeholders::_2);
     createLayout();
@@ -130,6 +133,12 @@ void PerPixelOptionsWidget::updateFileList(QStringList file_list)
     _file_list.clear();
     _file_list = file_list;
 
+    // This widget is reused between sessions (uProbeX and
+    // MapsWorkspaceFilesWidget both keep one alive), so a new file list is a
+    // fresh start and the button goes back to "Cancel" after a previous run
+    // left it reading "Close".
+    _btn_cancel->setText("Cancel");
+
     if (file_list.size() == 0)
     {
         _btn_run->setEnabled(false);
@@ -200,6 +209,8 @@ void PerPixelOptionsWidget::setRunning()
     _cur_file = 0;
     _cur_block = 0;
     _total_blocks = 0;
+    // A fit is in flight again, so the button cancels rather than just closes.
+    _btn_cancel->setText("Cancel");
     _btn_run->setEnabled(false);
     _processing_grp->setEnabled(false);
     _saving_grp->setEnabled(false);
@@ -213,6 +224,10 @@ void PerPixelOptionsWidget::setStoped()
 {
     _progressBarFiles->setValue(_total_file_range);
     _progressBarBlocks->setValue(_total_blocks);
+
+    // The run is over, so there is nothing left to cancel - the button only
+    // closes the window now. setRunning() puts "Cancel" back for the next run.
+    _btn_cancel->setText("Close");
 
     _btn_run->setEnabled(true);
     _processing_grp->setEnabled(true);

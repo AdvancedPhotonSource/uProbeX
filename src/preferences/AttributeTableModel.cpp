@@ -267,6 +267,14 @@ bool AttributeTableModel::setData(const QModelIndex &index,
    int column = index.column();
    int row = index.row();
 
+   // isValid() does not revalidate against the current size, and removeRows()
+   // and data() both bound check. An editor committing onto a row removed while
+   // it was open would otherwise index past the end.
+   if (row < 0 || row >= m_solverAttrs.size())
+   {
+      return false;
+   }
+
    // Set data
    if (column == NAME)
    {

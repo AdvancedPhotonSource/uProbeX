@@ -84,6 +84,12 @@ H5ImageModel::~H5ImageModel()
 
 bool H5ImageModel::load(QString filepath)
 {
+    // Do not block the GUI thread behind a running per pixel / batch fit.
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, can not load " << filepath.toStdString() << "\n";
+        return false;
+    }
     hdf5::Lock hdf5_lock(hdf5::mutex());
 
     _filepath = filepath;

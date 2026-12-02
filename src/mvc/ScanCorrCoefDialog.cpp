@@ -5,6 +5,7 @@
 
 #include <mvc/ScanCorrCoefDialog.h>
 #include <QDesktopServices>
+#include <limits>
 #include "stats/correlation_coefficient.h"
 #include "mvc/ScatterPlotView.h"
 
@@ -120,8 +121,6 @@ void ScanCorrCoefDialog::status_callback(size_t cur_block, size_t total_blocks)
     }
 
     _progressBarFiles->setValue(cur_block);
-    
-    QCoreApplication::processEvents();
 }
 
 //---------------------------------------------------------------------------
@@ -130,11 +129,18 @@ double proc_corr_coef(MapsH5Model* model, std::string analysis_type, double rest
 {
     data_struct::ArrayXXr<float> x_map;
     data_struct::ArrayXXr<float> y_map;
-    assert(model != nullptr);
+    if (model == nullptr)
+    {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
 
     data_struct::Fit_Count_Dict<float> fit_counts;
     model->getAnalyzedCounts(analysis_type, fit_counts);
     const std::map<std::string, data_struct::ArrayXXr<float>>* scalers = model->getScalers();
+    if (scalers == nullptr)
+    {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
 
     if (fit_counts.count(name_pair.first) > 0)
     {
@@ -152,6 +158,11 @@ double proc_corr_coef(MapsH5Model* model, std::string analysis_type, double rest
     else if (scalers->count(name_pair.second) > 0)
     {
         y_map = scalers->at(name_pair.second);
+    }
+
+    if (x_map.size() == 0 || y_map.rows() != x_map.rows() || y_map.cols() != x_map.cols())
+    {
+        return std::numeric_limits<double>::quiet_NaN();
     }
 
     Eigen::Array<double, Eigen::Dynamic, Eigen::RowMajor> x_arr;
@@ -179,10 +190,14 @@ double proc_corr_coef(MapsH5Model* model, std::string analysis_type, double rest
 
 void ScanCorrCoefDialog::onRun()
 {
+    if (_running)
+    {
+        return;
+    }
+
     //int foundCnt = 0;
     _btn_run->setEnabled(false);
     _running = true;
-    QCoreApplication::processEvents();
     if (_model != nullptr)
     {
         bool use_elements = _ck_use_elements->isChecked();
@@ -252,7 +267,6 @@ void ScanCorrCoefDialog::onRun()
                     }
                     cur++;
                     status_callback(cur, total);
-                    QCoreApplication::processEvents();
                     if (false == _running)
                     {
                         break;
@@ -275,7 +289,6 @@ void ScanCorrCoefDialog::onRun()
                 }
                 cur++;
                 status_callback(cur, total);
-                QCoreApplication::processEvents();
                 if (false == _running)
                 {
                     break;

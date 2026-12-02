@@ -82,7 +82,11 @@ private:
 
     QComboBox *_cb_link_height;
 
-    std::map<QString, BlueskyPlan> *_avail_scans;
+    // Only LiveMapsElementsWidget calls setAvailScans(); the VLM_Widget instances
+    // created from uProbeX and ImageStackControlWidget never do. onScanChanged()
+    // guards on nullptr, so this must actually start as nullptr rather than
+    // whatever happened to be on the heap.
+    std::map<QString, BlueskyPlan> *_avail_scans = nullptr;
 
     QPushButton *_btn_save;
 

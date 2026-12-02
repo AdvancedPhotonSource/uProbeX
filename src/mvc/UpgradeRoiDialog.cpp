@@ -113,9 +113,16 @@ void UpgradeRoiDialog::_createLayout()
 
 void UpgradeRoiDialog::setDirectory(QDir directory)
 {
+    if (_running)
+    {
+        return;
+    }
+
     _directory = directory;
     _total_itr = 0;
     _running = false;
+    _h5_fileinfo_list.clear();
+    _roi_fileinfo_list.clear();
     _get_filesnames_in_directory(_directory, "img.dat", _all_h5_suffex, &_h5_fileinfo_list);
     if(_conv_func == ConverFuncs::v9_V10)
     {
@@ -148,12 +155,16 @@ void UpgradeRoiDialog::onCancelClose()
 
 void UpgradeRoiDialog::runProcessing()
 {
+    if (_running)
+    {
+        return;
+    }
+
     _btn_run->setEnabled(false);
     _le_detectors->setEnabled(false);
     _file_list_view->setEnabled(false);
     _btn_cancel->setText("Cancel");
     _running = true;
-    QCoreApplication::processEvents();
     QDir v9RoiDir(_directory.absolutePath() + QDir::separator() + STR_V9_ROIS_DIR);
     
     if (false == v9RoiDir.exists())
@@ -167,7 +178,6 @@ void UpgradeRoiDialog::runProcessing()
     int i = 0;
     for (auto& itr : _roi_fileinfo_list)
     {
-        QCoreApplication::processEvents();
         MapsH5Model model;
         QString hdf_filename;
         if (_conv_func == ConverFuncs::v9_V10)
@@ -195,19 +205,36 @@ void UpgradeRoiDialog::runProcessing()
             {
                 if(hitr.second.baseName() == itr.second.baseName())
                 {
-                    model.load_roi_map(itr.second.absoluteFilePath(), hitr.second.fileName());
-                    QDir export_dir = itr.second.absoluteDir();
-                    QString filename = hitr.second.fileName();
-                    export_dir.cdUp();
-                    export_dir.cd("output");
-                    for (auto& itr : model.get_map_rois())
+                    try
                     {
-                        QString export_path = export_dir.absolutePath() + QDir::separator() + filename;
-                        export_path += "_" + itr.first + ".mca";
-                        logI<<"Exporting  "<<itr.first<<" to "<< export_path.toStdString()<<"\n";
-                        const Spectra<double> *spec = &(itr.second.int_spec.at(filename.toStdString()));
-                        io::file::mca::save_integrated_spectra(export_path.toStdString(), spec, itr.second.scaler_sum_map);
-                    }    
+                        model.load_roi_map(itr.second.absoluteFilePath(), hitr.second.fileName());
+                        QDir export_dir = itr.second.absoluteDir();
+                        QString filename = hitr.second.fileName();
+                        export_dir.cdUp();
+                        export_dir.cd("output");
+                        for (auto& roi : model.get_map_rois())
+                        {
+                            const auto spec_itr = roi.second.int_spec.find(filename.toStdString());
+                            if (spec_itr == roi.second.int_spec.end())
+                            {
+                                logW << "No integrated spectra for " << filename.toStdString() << " in ROI " << roi.first << "\n";
+                                continue;
+                            }
+
+                            QString export_path = export_dir.absolutePath() + QDir::separator() + filename;
+                            export_path += "_" + roi.first + ".mca";
+                            logI<<"Exporting  "<<roi.first<<" to "<< export_path.toStdString()<<"\n";
+                            io::file::mca::save_integrated_spectra(export_path.toStdString(), &spec_itr->second, roi.second.scaler_sum_map);
+                        }
+                    }
+                    catch (const std::exception& error)
+                    {
+                        logE << "Could not convert " << itr.first.toStdString() << ": " << error.what() << "\n";
+                    }
+                    catch (...)
+                    {
+                        logE << "Could not convert " << itr.first.toStdString() << ": unknown error\n";
+                    }
                 }
             }
         }
@@ -318,7 +345,8 @@ bool UpgradeRoiDialog::_load_v9_rois(QString fname, MapsH5Model* model, QString 
                             if (io::file::HDF5_IO::inst()->load_integrated_spectra_analyzed_h5_roi(hdf_file_path.toStdString(), roi_itr.second, &int_spectra, scaler_sum_map))
                             {
                                 //                                        color,   alpha
-                                struct Map_ROI map_roi(roi_itr.first, _color_map.at(clr_idx), 50, roi_itr.second, itr.first.toStdString(), int_spectra, scaler_sum_map);
+                                const int color_idx = clr_idx % static_cast<int>(_color_map.size());
+                                struct Map_ROI map_roi(roi_itr.first, _color_map.at(color_idx), 50, roi_itr.second, itr.first.toStdString(), int_spectra, scaler_sum_map);
                                 clr_idx++;
                                 model->appendMapRoi(roi_itr.first, map_roi);
                             }
@@ -343,7 +371,7 @@ bool UpgradeRoiDialog::_load_v9_rois(QString fname, MapsH5Model* model, QString 
                         logW << "Could not load v9 roi from file " << fname.toStdString() << "\n";
                     }
                 }
-                catch (std::exception e)
+                catch (const std::exception& e)
                 {
                     logE << e.what() << "\n";
                 }

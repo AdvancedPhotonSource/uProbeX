@@ -5,6 +5,7 @@
 
 #include "gstar/MinMaxSlider.h"
 
+#include <algorithm>
 #include <cmath>
 #include "core/defines.h"
 
@@ -101,6 +102,16 @@ MinMaxSlider::~MinMaxSlider()
 
 void MinMaxSlider::setMinMax(float min, float max)
 {
+	if (!std::isfinite(min) || !std::isfinite(max))
+	{
+		min = 0.0f;
+		max = 0.0f;
+	}
+	if (max < min)
+	{
+		std::swap(min, max);
+	}
+
 	_min_val = min;
 	_max_val = max;
 
@@ -111,16 +122,19 @@ void MinMaxSlider::setMinMax(float min, float max)
 	disconnect(_min_slider, &QSlider::valueChanged, this, &MinMaxSlider::min_slider_value_changed);
 	disconnect(_max_slider, &QSlider::valueChanged, this, &MinMaxSlider::max_slider_value_changed);
 
-	_diff_over_128 = (_max_val - _min_val) / 128.0f;
+	const float span = _max_val - _min_val;
+	_diff_over_128 = span > 0.0f ? span / 128.0f : 0.0f;
 
-	if(_min_lineedit->text().toFloat() < _min_val)
-	{
-		_min_lineedit->setText(QString::number(_min_val));
-	}
-	if(_max_lineedit->text().toFloat() > _max_val)
-	{
-		_max_lineedit->setText(QString::number(_max_val));
-	}
+	bool min_ok = false;
+	bool max_ok = false;
+	qreal current_min = _min_lineedit->text().toDouble(&min_ok);
+	qreal current_max = _max_lineedit->text().toDouble(&max_ok);
+	if (!min_ok || !std::isfinite(current_min)) current_min = _min_val;
+	if (!max_ok || !std::isfinite(current_max)) current_max = _max_val;
+	current_min = std::clamp(current_min, static_cast<qreal>(_min_val), static_cast<qreal>(_max_val));
+	current_max = std::clamp(current_max, static_cast<qreal>(_min_val), static_cast<qreal>(_max_val));
+	_min_lineedit->setText(QString::number(current_min));
+	_max_lineedit->setText(QString::number(current_max));
 
 	if (_min_label != nullptr)
 	{
@@ -216,53 +230,60 @@ void MinMaxSlider::max_slider_changed()
 
 void MinMaxSlider::min_lineedit_changed()
 {
-	try
+	bool ok = false;
+	qreal nval = _min_lineedit->text().toDouble(&ok);
+	if (!ok || !std::isfinite(nval))
 	{
-		float nval = _min_lineedit->text().toFloat();
-		float cval = std::max(_min_val, (qreal)nval);
-		_min_lineedit->setText(QString::number(cval));
-
-		// Move the slider to the closest tick corresponding to the value.
-		int slider_val = (int)std::round((cval - _min_val) / _diff_over_128);
-		disconnect(_min_slider, &QSlider::sliderReleased, this, &MinMaxSlider::min_slider_changed);
-		disconnect(_min_slider, &QSlider::valueChanged, this, &MinMaxSlider::min_slider_value_changed);
-		_min_slider->setValue(slider_val);
-		connect(_min_slider, &QSlider::sliderReleased, this, &MinMaxSlider::min_slider_changed);
-		connect(_min_slider, &QSlider::valueChanged, this, &MinMaxSlider::min_slider_value_changed);
-		
-		emit min_max_val_changed(true);
+		_min_lineedit->setText(QString::number(_min_val));
+		return;
 	}
-	catch (...)
+
+	qreal cval = std::clamp(nval, static_cast<qreal>(_min_val), static_cast<qreal>(_max_val));
+	_min_lineedit->setText(QString::number(cval));
+
+	// A flat dataset has no slider scale; keep it on its first tick.
+	int slider_val = 0;
+	if (_diff_over_128 > 0.0f)
 	{
-
+		slider_val = (int)std::round((cval - _min_val) / _diff_over_128);
 	}
+	slider_val = std::max(_min_slider->minimum(), std::min(slider_val, _min_slider->maximum()));
+	disconnect(_min_slider, &QSlider::sliderReleased, this, &MinMaxSlider::min_slider_changed);
+	disconnect(_min_slider, &QSlider::valueChanged, this, &MinMaxSlider::min_slider_value_changed);
+	_min_slider->setValue(slider_val);
+	connect(_min_slider, &QSlider::sliderReleased, this, &MinMaxSlider::min_slider_changed);
+	connect(_min_slider, &QSlider::valueChanged, this, &MinMaxSlider::min_slider_value_changed);
+
+	emit min_max_val_changed(true);
 }
 
 //---------------------------------------------------------------------------
 
 void MinMaxSlider::max_lineedit_changed()
 {
-	try
+	bool ok = false;
+	qreal nval = _max_lineedit->text().toDouble(&ok);
+	if (!ok || !std::isfinite(nval))
 	{
-		float nval = _max_lineedit->text().toFloat();
-
-		float cval = std::min(_max_val, (qreal)nval);
-		_max_lineedit->setText(QString::number(cval));
-
-		// Move the slider to the closest tick corresponding to the value.
-		int slider_val = (int)std::round((cval - _min_val) / _diff_over_128);
-		disconnect(_max_slider, &QSlider::sliderReleased, this, &MinMaxSlider::max_slider_changed);
-		disconnect(_max_slider, &QSlider::valueChanged, this, &MinMaxSlider::max_slider_value_changed);
-		_max_slider->setValue(slider_val);
-		connect(_max_slider, &QSlider::sliderReleased, this, &MinMaxSlider::max_slider_changed);
-		connect(_max_slider, &QSlider::valueChanged, this, &MinMaxSlider::max_slider_value_changed);
-		emit min_max_val_changed(true);
-		
+		_max_lineedit->setText(QString::number(_max_val));
+		return;
 	}
-	catch (...)
+
+	qreal cval = std::clamp(nval, static_cast<qreal>(_min_val), static_cast<qreal>(_max_val));
+	_max_lineedit->setText(QString::number(cval));
+
+	int slider_val = _max_slider->maximum();
+	if (_diff_over_128 > 0.0f)
 	{
-
+		slider_val = (int)std::round((cval - _min_val) / _diff_over_128);
 	}
+	slider_val = std::max(_max_slider->minimum(), std::min(slider_val, _max_slider->maximum()));
+	disconnect(_max_slider, &QSlider::sliderReleased, this, &MinMaxSlider::max_slider_changed);
+	disconnect(_max_slider, &QSlider::valueChanged, this, &MinMaxSlider::max_slider_value_changed);
+	_max_slider->setValue(slider_val);
+	connect(_max_slider, &QSlider::sliderReleased, this, &MinMaxSlider::max_slider_changed);
+	connect(_max_slider, &QSlider::valueChanged, this, &MinMaxSlider::max_slider_value_changed);
+	emit min_max_val_changed(true);
 }
 
 //---------------------------------------------------------------------------
@@ -271,18 +292,36 @@ bool MinMaxSlider::getUserMinMax(float &minCoef, float &maxCoef, float &minPerc,
 {
 	bool isOk1 = false;
 	bool isOk2 = false;
-	try
+	minCoef = _min_lineedit->text().toFloat(&isOk1);
+	maxCoef = _max_lineedit->text().toFloat(&isOk2);
+	if (!isOk1 || !isOk2 || !std::isfinite(minCoef) || !std::isfinite(maxCoef))
 	{
-		minCoef =_min_lineedit->text().toFloat(&isOk1);
-		maxCoef = _max_lineedit->text().toFloat(&isOk2);
-		minPerc = (minCoef - _min_val) / ( _max_val - _min_val);
-		maxPerc = (maxCoef - _min_val) / ( _max_val - _min_val);
+		minCoef = _min_val;
+		maxCoef = _max_val;
+		minPerc = 0.0f;
+		maxPerc = 1.0f;
+		return false;
 	}
-	catch(const std::exception& e)
+
+	minCoef = static_cast<float>(std::clamp(static_cast<qreal>(minCoef), static_cast<qreal>(_min_val), static_cast<qreal>(_max_val)));
+	maxCoef = static_cast<float>(std::clamp(static_cast<qreal>(maxCoef), static_cast<qreal>(_min_val), static_cast<qreal>(_max_val)));
+	if (maxCoef < minCoef)
 	{
-		logE << e.what() << '\n';
+		std::swap(minCoef, maxCoef);
 	}
-	return isOk1 && isOk2;
+
+	const float span = _max_val - _min_val;
+	if (span > 0.0f)
+	{
+		minPerc = (minCoef - _min_val) / span;
+		maxPerc = (maxCoef - _min_val) / span;
+	}
+	else
+	{
+		minPerc = 0.0f;
+		maxPerc = 1.0f;
+	}
+	return true;
 }
 
 //---------------------------------------------------------------------------

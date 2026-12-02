@@ -1046,7 +1046,16 @@ void VLM_Widget::linkRegionToDataset()
                 if (item != nullptr)
                 {
                     QGraphicsScene* scene = item->scene();
-                   
+                    // The Live Maps scan-area widget is constructed without a
+                    // model (only setCoordinateModel is called), so _model is
+                    // null there and getDataPath() is a pure virtual call.
+                    if (scene == nullptr || _model == nullptr)
+                    {
+                        QMessageBox::warning(this, "No dataset",
+                            "This window has no dataset to link the region to.");
+                        return;
+                    }
+
                     QPoint pp = item->pos().toPoint();
                     QRect rr = item->boundingRectMarker().toRect();
                     pp.setX(pp.x() + rr.x());
@@ -1172,8 +1181,12 @@ void VLM_Widget::createCalibrationTab()
 void VLM_Widget::CallPythonFunc()
 {
 
-   QAction *action = (QAction *)sender();
-   std::shared_ptr<RegionCaller> prc = m_actionMap[action];
+   QAction* action = qobject_cast<QAction*>(sender());
+   if(action == nullptr || false == m_actionMap.contains(action))
+   {
+      return;
+   }
+   std::shared_ptr<RegionCaller> prc = m_actionMap.value(action);
 
    if(prc)
    {
@@ -1883,9 +1896,18 @@ void VLM_Widget::setOwnedModel(std::unique_ptr<VLM_Model> model)
 void VLM_Widget::preferenceChanged()
 {
 
-   // Set the precision
-   m_coordinateModel->setTransformerPrecision( Preferences::inst()->getValue(STR_PRF_DecimalPrecision).toInt());
-   m_lightToMicroCoordModel->setTransformerPrecision( Preferences::inst()->getValue(STR_PRF_DecimalPrecision).toInt());
+   // Set the precision. Both models are nullable - setCoordinateModel() guards
+   // m_coordinateModel the same way, and a .sws with no samples yields no
+   // coordinate model at all. uProbeX::updatePreference() calls this on every
+   // VLM subwindow whenever the user presses OK in Preferences.
+   if (m_coordinateModel != nullptr)
+   {
+      m_coordinateModel->setTransformerPrecision( Preferences::inst()->getValue(STR_PRF_DecimalPrecision).toInt());
+   }
+   if (m_lightToMicroCoordModel != nullptr)
+   {
+      m_lightToMicroCoordModel->setTransformerPrecision( Preferences::inst()->getValue(STR_PRF_DecimalPrecision).toInt());
+   }
    /*
    // Set the value in the calibration text linedit box
    if(m_lightToMicroCoordModel != nullptr)
@@ -1993,6 +2015,18 @@ void VLM_Widget::openSolver()
 {
    emit solverStart();
 
+   // The results dialog below is a unique_ptr member, so a second press would
+   // destroy the one currently on screen (possibly holding focus and the mouse
+   // grab) and replace it mid-interaction. It is also constructed with "this"
+   // as parent now: Qt::WindowModal with no parent window blocks nothing, so
+   // the main window stayed live while the results were up.
+   if (m_solverWidget != nullptr && m_solverWidget->isVisible())
+   {
+      m_solverWidget->raise();
+      m_solverWidget->activateWindow();
+      return;
+   }
+
    QList< QMap<QString, double> > coordPoints;
    if (!getMarkerCoordinatePoints(coordPoints))
       return;
@@ -2020,7 +2054,7 @@ void VLM_Widget::openSolver()
    bool retVal = m_solver->run();
    QApplication::restoreOverrideCursor();
 
-   m_solverWidget = std::make_unique<SolverWidget>();
+   m_solverWidget = std::make_unique<SolverWidget>(this);
    connect(m_solverWidget.get(), &SolverWidget::useUpdatedVariables, this, &VLM_Widget::useUpdatedSolverVariables );
    connect(m_solverWidget.get(), &SolverWidget::cancelUpdatedVariables, this, &VLM_Widget::cancelUpdatedSolverVariables );
 
@@ -2093,7 +2127,12 @@ void VLM_Widget::setCoordinateModel(gstar::CoordinateModel *model)
    {
       m_imageViewWidget->setCoordinateModel(model);
 
-      connect(m_coordinateModel, &gstar::CoordinateModel::transformOutput, this,	&VLM_Widget::updatedPixelToLight);
+      // connect() on a null sender is a no-op that logs a Qt warning and
+      // silently loses the hookup, so keep it inside the null check.
+      if (m_coordinateModel != nullptr)
+      {
+         connect(m_coordinateModel, &gstar::CoordinateModel::transformOutput, this,	&VLM_Widget::updatedPixelToLight);
+      }
    }
 
 }
@@ -2947,7 +2986,6 @@ void VLM_Widget::loadScanRegionLinks(QString dir)
          QString lastEl = rootJson.value(STR_LIVE_BACKGROUND_ELEMENT).toString();
          m_imageViewWidget->setLabel(lastEl);
          onElementSelect(lastEl, 0);
-         QCoreApplication::processEvents();
       }
    }
 

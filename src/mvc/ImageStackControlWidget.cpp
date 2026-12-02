@@ -248,7 +248,11 @@ void ImageStackControlWidget::onPrevFilePressed()
 	int idx = _image_name_cb->currentIndex();
 	idx--;
 	int amt = _image_name_cb->count();
-	if (idx < amt)
+	// idx >= 0 matters: clicking prev twice on the first entry would otherwise
+	// call setCurrentIndex(-1), which blanks the selector and emits
+	// currentTextChanged("") - matching no model, so the old dataset stays on
+	// screen and the arrows stop navigating.
+	if (idx >= 0 && idx < amt)
 	{
 		_image_name_cb->setCurrentIndex(idx);
 	}
@@ -353,6 +357,27 @@ void ImageStackControlWidget::onLoad_Model(const QString name, MODEL_TYPE mt)
 			_image_name_cb->setCurrentText(name);
 		}
 	}
+}
+
+//---------------------------------------------------------------------------
+
+void ImageStackControlWidget::detachAllModels()
+{
+    // Same detach that onUnloadList_Model does, but for every dataset at once.
+    // Signals stay blocked over the combo clear so model_IndexChanged() cannot
+    // run against the half emptied maps.
+    disconnect(_image_name_cb, &QComboBox::currentTextChanged, this, &ImageStackControlWidget::model_IndexChanged);
+
+    _imageGrid->setModel(nullptr);
+    _mda_widget->setModel(nullptr);
+    _vlm_widget->setModel(nullptr);
+
+    _h5_model_map.clear();
+    _raw_model_map.clear();
+    _vlm_model_map.clear();
+    _image_name_cb->clear();
+
+    connect(_image_name_cb, &QComboBox::currentTextChanged, this, &ImageStackControlWidget::model_IndexChanged);
 }
 
 //---------------------------------------------------------------------------

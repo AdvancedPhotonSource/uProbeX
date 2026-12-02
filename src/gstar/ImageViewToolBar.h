@@ -15,6 +15,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QComboBox>
+#include <QPointer>
 
 //---------------------------------------------------------------------------
 
@@ -108,7 +109,7 @@ private:
    /**
     * m_imageWidget
     */
-   std::vector<ImageViewWidget*> m_imageWidget;
+   std::vector<QPointer<ImageViewWidget>> m_imageWidget;
 
    /**
     * Current image zoom value.

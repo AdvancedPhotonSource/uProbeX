@@ -414,6 +414,13 @@ void MapsH5Model::loadAllRoiMaps()
 
 void MapsH5Model::load_roi_map(QString roi_file_name, QString base_filename)
 {
+    // A per pixel or batch fit owns the HDF5 mutex for its whole run; blocking
+    // the GUI thread on it freezes the application for minutes.
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, skipping roi map load\n";
+        return;
+    }
     hdf5::Lock hdf5_lock(hdf5::mutex());
 
     bool resave = false;
@@ -637,6 +644,11 @@ void MapsH5Model::getIntegratedSpectra(data_struct::Spectra<double>& out_spectra
 
 bool MapsH5Model::load_x_y_motors_only(QString filepath, data_struct::ArrayXXr<float> &x_arr, data_struct::ArrayXXr<float> &y_arr)
 {
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, can not load motors\n";
+        return false;
+    }
     hdf5::Lock hdf5_lock(hdf5::mutex());
     x_arr.resize(0, 0);
     y_arr.resize(0, 0);
@@ -758,6 +770,12 @@ bool MapsH5Model::load_x_y_motors_only(QString filepath, data_struct::ArrayXXr<f
 
 bool MapsH5Model::load(QString filepath)
 {
+    // See load_roi_map(): never block the GUI thread behind a running fit.
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, can not load " << filepath.toStdString() << "\n";
+        return false;
+    }
     hdf5::Lock hdf5_lock(hdf5::mutex());
 
     H5Eset_auto2(H5E_DEFAULT, NULL, NULL);
@@ -2449,6 +2467,13 @@ bool MapsH5Model::get_copy_lhcp_rhcp_spectra(data_struct::Spectra<double>& out_l
 
 bool MapsH5Model::load_pixel_spectra(const std::pair<int, int>& point, ArrayDr& spectra)
 {
+    // Reached from a click on the map, so this is the easiest way for a user
+    // to hit the freeze while a fit runs.
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, can not load pixel spectra\n";
+        return false;
+    }
     hdf5::Lock hdf5_lock(hdf5::mutex());
 
     std::string mca_arr_path_10 = "/MAPS/Spectra/mca_arr";
@@ -3407,9 +3432,12 @@ QImage MapsH5Model::gen_image(const GenerateImageProp& props, ArrayXXr<float>& n
             
             if (props.global_contrast)
             {
-                // normalize contrast
-                counts_max = counts_min + ((counts_max - counts_min) * props.contrast_max);
-                counts_min = counts_min + ((counts_max - counts_min) * props.contrast_min);
+                // normalize contrast. Both percentages apply to the original
+                // span, so capture it before overwriting counts_max.
+                const float base = counts_min;
+                const float span = counts_max - counts_min;
+                counts_max = base + (span * props.contrast_max);
+                counts_min = base + (span * props.contrast_min);
             }
             else
             {

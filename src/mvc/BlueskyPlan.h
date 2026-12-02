@@ -43,7 +43,12 @@ struct BlueskyParam
     QString name;
     QString description;
     QString default_val;
-    BlueskyParamType kind;
+    // Must have a definite value: get_avail_scans() only assigns kind when the
+    // server advertises a "default" or a typed "description", and everything
+    // downstream (plan_to_json_item, ScanTableModel::data, ScanRegionDialog)
+    // switches on it. An indeterminate kind silently drops the parameter from
+    // the kwargs sent to QServer.
+    BlueskyParamType kind = BlueskyParamType::String;
 
     void setValue(QVariant var)
     {

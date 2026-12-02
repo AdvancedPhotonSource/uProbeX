@@ -511,6 +511,11 @@ void ImageViewScene::recursiveAddAnnotation(AbstractGraphicsItem* item)
             clone->setPos(pos);
             clone->linkProperties(item->properties());
             item->linkProperties(clone->properties());
+            // Register the clone, as modelRowsInserted() does. modelRowsRemoved()
+            // finds clones to take back out of the scene only through
+            // getLinkedDisplayChildren(), so an unregistered clone stays drawn
+            // on the map forever after its annotation is deleted.
+            item->appendLinkedDisplayChild(clone);
             addItem(clone);
         }
         else
@@ -590,7 +595,11 @@ void ImageViewScene::sceneSelectionChanged()
         QList<QGraphicsItem*> sItems = selectedItems();
         foreach(QGraphicsItem * item, sItems)
         {
-            AbstractGraphicsItem* tItem = (AbstractGraphicsItem*)item;
+            AbstractGraphicsItem* tItem = dynamic_cast<AbstractGraphicsItem*>(item);
+            if (tItem == nullptr)
+            {
+                continue;
+            }
             AbstractGraphicsItem* parent = tItem->parent();
             if (parent != nullptr)
             {

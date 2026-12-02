@@ -26,6 +26,9 @@ FittingDialog::FittingDialog(QWidget *parent) : QDialog(parent)
     _canceled = false;
     _running = false;
     _custom_background = false;
+    // status_callback() compares against this on the very first callback, and
+    // runProcessing() feeds it to the progress bar before any fit has set it.
+    _total_itr = 0;
     _elements_to_fit = nullptr;
     _param_fit_routine.set_update_coherent_amplitude_on_fit(false);
     _param_fit_routine.set_optimizer(&_nlopt_optimizer);
@@ -47,12 +50,27 @@ void FittingDialog::setOptimizer(QString opt)
 
     ////_model.set_num_threads(std::thread::hardware_concurrency());
     _createLayout();
+
+    // Auto connection: status_callback() emits this from the fitting thread,
+    // so it is delivered as a queued event and onStatusUpdate() runs on the
+    // GUI thread.
+    connect(this, &FittingDialog::statusUpdate, this, &FittingDialog::onStatusUpdate);
 }
 
 //---------------------------------------------------------------------------
 
 FittingDialog::~FittingDialog()
 {
+    // The fitting thread captures `this`. Ask it to stop and wait for it to
+    // actually exit before any member it touches is destroyed. ~QObject drops
+    // the already posted onFitFinished() event, so plain delete is right here.
+    if (_worker != nullptr)
+    {
+        _canceled = true;
+        _worker->wait();
+        delete _worker;
+        _worker = nullptr;
+    }
 }
 
 //---------------------------------------------------------------------------
@@ -349,13 +367,17 @@ void FittingDialog::onUpdateSelected()
 
 void FittingDialog::runProcessing()
 {
+    if (_running)
+    {
+        return;
+    }
+
     if (_elements_to_fit != nullptr && _int_spec.size() > 0)
     {
         _running = true;
         _btn_run->setEnabled(false);
 
         _tabWidget->setCurrentIndex(OUTPUT_INDEX);
-        QCoreApplication::processEvents();
         if (_new_fit_spec.size() > 0)
         {
             setFitSpectra(&_new_fit_spec);
@@ -402,84 +424,112 @@ void FittingDialog::runProcessing()
                 _param_fit_routine.initialize(_model, _elements_to_fit, _energy_range, nullptr);
             }
         }
-        //Fit the spectra saving the element counts in element_fit_count_dict
-        // single threaded
-        //out_fit_params = fit_routine.fit_spectra_parameters(_model, int_spectra, _elements_to_fit);
+        // The fit runs on its own thread. It used to run right here, on the GUI
+        // thread, with nothing pumping events: the progress bar never
+        // repainted, onCancel() could not run so _canceled could never become
+        // true and Cancel was dead, and clicks made during the freeze were
+        // dispatched afterwards against a re-enabled Run button, replaying the
+        // whole fit. status_callback() now only emits, and every widget touch
+        // happens in onFitFinished() / onStatusUpdate() on the GUI thread.
+        _btn_accept->setEnabled(false);
+        _btn_update_fitp->setEnabled(false);
+        _fit_failed = false;
+        _detailed_outcome.clear();
 
-        // use background thread to not freeze up the gui
-        Callback_Func_Status_Def cb_func = std::bind(&FittingDialog::status_callback, this, std::placeholders::_1, std::placeholders::_2);
-        try
+        const bool is_hybrid = _optimizer_widget->isHybrid();
+        FittingDialog* self = this;
+
+        _worker = QThread::create([self, is_hybrid, use_weights]()
         {
-            if (_optimizer_widget->isHybrid())
-            {
-                _outcome = _hybrid_fit_routine.fit_spectra_parameters(_model, &_int_spec, _elements_to_fit, use_weights, _new_out_fit_params, &cb_func);
-            }
-            else
-            {
-                _outcome = _param_fit_routine.fit_spectra_parameters(_model, &_int_spec, _elements_to_fit, use_weights, _new_out_fit_params, &cb_func);
-            }
-            
-            std::string out_str = optimizer_outcome_to_str(_outcome);
-            _le_outcome->setText(QString(out_str.c_str()));
-
-            std::string det_out = _nlopt_optimizer.get_last_detailed_outcome();
-            _le_detailed_outcome->setText(QString(det_out.c_str()));
-
-            if (_new_out_fit_params.contains(STR_RESIDUAL))
-            {
-                auto res_val = _new_out_fit_params.value(STR_RESIDUAL);
-                _le_residual->setText(QString::number(res_val));
-            }
-            if (_new_out_fit_params.contains(STR_NUM_ITR))
-            {
-                auto itr_val = _new_out_fit_params.value(STR_NUM_ITR);
-                _le_num_itr->setText(QString::number(itr_val));
-            }
-        }
-        catch (int e)
-        {
-            logI << "Exception Thrown" << std::endl;
-            _running = false;
-        }
-        /*
-        //std::future<data_struct::Fit_Parameters<double>> ret = global_threadpool.enqueue(&fitting::routines::Param_Optimized_Fit_Routine::fit_spectra_parameters, _fit_routine, &_model, _int_spec, _elements_to_fit, &_cb_func);
-        std::future<data_struct::Fit_Parameters<double>> ret = global_threadpool.enqueue([&](){
+            Callback_Func_Status_Def cb_func = std::bind(&FittingDialog::status_callback, self, std::placeholders::_1, std::placeholders::_2);
             try
             {
-                return _fit_routine.fit_spectra_parameters(&_model, _int_spec, _elements_to_fit, &cb_func);
+                if (is_hybrid)
+                {
+                    self->_outcome = self->_hybrid_fit_routine.fit_spectra_parameters(self->_model, &(self->_int_spec), self->_elements_to_fit, use_weights, self->_new_out_fit_params, &cb_func);
+                }
+                else
+                {
+                    self->_outcome = self->_param_fit_routine.fit_spectra_parameters(self->_model, &(self->_int_spec), self->_elements_to_fit, use_weights, self->_new_out_fit_params, &cb_func);
+                }
+                self->_detailed_outcome = self->_nlopt_optimizer.get_last_detailed_outcome();
             }
             catch (int e)
             {
-                data_struct::Fit_Parameters<double> f;
-                return f;
+                // status_callback() throws 20 when the user presses Cancel.
+                logI << "Fitting canceled\n";
+            }
+            catch (const std::exception& e)
+            {
+                logE << "Fitting failed: " << e.what() << "\n";
+                self->_fit_failed = true;
+            }
+            catch (...)
+            {
+                // Nothing may escape QThread::run().
+                logE << "Fitting failed with an unknown error\n";
+                self->_fit_failed = true;
             }
         });
 
-        while (ret._Is_ready() == false)
-        {
-            if (_canceled)
-            {
-                _running = false;
-                return;
-            }
-            else
-            {
-                std::this_thread::sleep_for(20ms);
-            }
-            //QCoreApplication::processEvents();
-        }
-        
-        _new_out_fit_params = ret.get();
-        */
+        connect(_worker, &QThread::finished, this, &FittingDialog::onFitFinished);
+        _worker->start();
+    }
+}
 
-        if (false == _canceled)
+//---------------------------------------------------------------------------
+
+void FittingDialog::onFitFinished()
+{
+    if (_worker != nullptr)
+    {
+        // deleteLater, not delete: this slot is reached from the thread
+        // object's own finished() signal.
+        _worker->deleteLater();
+        _worker = nullptr;
+    }
+
+    if (_fit_failed)
+    {
+        _le_outcome->setText("Fit failed");
+    }
+    else if (false == _canceled)
+    {
+        std::string out_str = optimizer_outcome_to_str(_outcome);
+        _le_outcome->setText(QString(out_str.c_str()));
+        _le_detailed_outcome->setText(QString(_detailed_outcome.c_str()));
+
+        if (_new_out_fit_params.contains(STR_RESIDUAL))
+        {
+            auto res_val = _new_out_fit_params.value(STR_RESIDUAL);
+            _le_residual->setText(QString::number(res_val));
+        }
+        if (_new_out_fit_params.contains(STR_NUM_ITR))
+        {
+            auto itr_val = _new_out_fit_params.value(STR_NUM_ITR);
+            _le_num_itr->setText(QString::number(itr_val));
+        }
+    }
+
+    _applyFitResults();
+}
+
+//---------------------------------------------------------------------------
+
+void FittingDialog::_applyFitResults()
+{
+    {
+        if (false == _canceled && false == _fit_failed)
         {
 
             data_struct::Fit_Parameters<double> diff_out_fit_params;
             for(auto &itr :_out_fit_params)
             {
-                double dif_val = _new_out_fit_params.at(itr.first).value - itr.second.value;
-                diff_out_fit_params.add_parameter(data_struct::Fit_Param(itr.first, dif_val));
+                if (_new_out_fit_params.contains(itr.first))
+                {
+                    double dif_val = _new_out_fit_params.at(itr.first).value - itr.second.value;
+                    diff_out_fit_params.add_parameter(data_struct::Fit_Param(itr.first, dif_val));
+                }
             }
 
             _diff_fit_params_table_model->setFitParams(diff_out_fit_params);
@@ -524,7 +574,7 @@ void FittingDialog::runProcessing()
 
             _spectra_widget->append_spectra(DEF_STR_NEW_FIT_INT_SPECTRA, &_new_fit_spec, &_ev);
         }
-        else
+        else if (_canceled)
         {
             _le_outcome->setText("Canceled");
         }
@@ -532,34 +582,47 @@ void FittingDialog::runProcessing()
         _running = false;
 		_btn_accept->setEnabled(true);
         _btn_run->setEnabled(true);
+        _btn_update_fitp->setEnabled(true);
     }
 }
 
 //---------------------------------------------------------------------------
 
+// Runs on the fitting thread. It must not touch a widget from here, so it only
+// emits; statusUpdate is an auto connection to onStatusUpdate(), which Qt
+// delivers as a queued event on the GUI thread.
 void FittingDialog::status_callback(size_t cur_itr, size_t total_itr)
 {
     if (_canceled)
     {
-        _progressBarBlocks->setValue(_total_itr);
+        // Unwinds fit_spectra_parameters(); the worker lambda catches it.
         throw 20;
     }
 
-    if (_total_itr != total_itr)
-    {
-        _total_itr = total_itr;
-        _progressBarBlocks->setRange(0, _total_itr);
-    }
-
-    _progressBarBlocks->setValue(cur_itr);
-    QCoreApplication::processEvents();
+    emit statusUpdate((qulonglong)cur_itr, (qulonglong)total_itr);
 }
 
+//---------------------------------------------------------------------------
+
+void FittingDialog::onStatusUpdate(qulonglong cur_itr, qulonglong total_itr)
+{
+    if (_total_itr != (size_t)total_itr)
+    {
+        _total_itr = (size_t)total_itr;
+        _progressBarBlocks->setRange(0, (int)_total_itr);
+    }
+
+    _progressBarBlocks->setValue((int)cur_itr);
+}
+
+// Called by FitSpectraWidget after exec() returns. The fit is on its own
+// thread now, so wait on the thread rather than spinning on a flag.
 void FittingDialog::waitToFinishRunning()
 {
-    while (_running)
+    if (_worker != nullptr)
     {
-        std::this_thread::sleep_for(20ms);
+        _canceled = true;
+        _worker->wait();
     }
 }
 

@@ -42,7 +42,11 @@ SubImageWindow::SubImageWindow() : QObject()
     counts_stats_widget->setContentsMargins(0, 0, 0, 0);
 
     btn_contrast = new QPushButton("C");
-    connect(btn_contrast, &QPushButton::pressed, this, &SubImageWindow::on_contrast_show);
+    // clicked, not pressed: on_contrast_show() allocates and walks the whole
+    // counts array twice to build the histogram, and pressed fires on
+    // mouse-down with no press/release pairing, so a double-click ran it twice
+    // back to back on a multi-megapixel map.
+    connect(btn_contrast, &QPushButton::clicked, this, &SubImageWindow::on_contrast_show);
     btn_contrast->setVisible(false);
 
     QHBoxLayout *hbox = new QHBoxLayout();

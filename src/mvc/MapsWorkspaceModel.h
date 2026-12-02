@@ -17,6 +17,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <QDir>
 #include <QTimer>
 
@@ -97,13 +98,17 @@ public:
     // owning reference if nobody else took one.
     std::shared_ptr<data_struct::Params_Override<double>> getParamOverridePtr(int idx);
 
-    const std::map<QString, QFileInfo>& get_hdf5_file_list() { return _h5_fileinfo_list; }
+    // These return copies, not references. The directory scans fill the
+    // underlying maps from thread pool threads while the GUI is already showing
+    // the tabs that earlier scans populated, so handing out a reference let a
+    // caller walk a std::map that another thread was still rebalancing.
+    std::map<QString, QFileInfo> get_hdf5_file_list();
 
-    const std::map<QString, QFileInfo>& get_raw_file_list() { return _raw_fileinfo_list; }
+    std::map<QString, QFileInfo> get_raw_file_list();
 
-    const std::map<QString, QFileInfo>& get_vlm_file_list() { return _vlm_fileinfo_list; }
+    std::map<QString, QFileInfo> get_vlm_file_list();
 
-    const std::map<QString, QFileInfo>& get_roi_file_list() { return _roi_fileinfo_list; }
+    std::map<QString, QFileInfo> get_roi_file_list();
 
     const std::map<QString, int>& get_roi_num_list() { return _roi_count_map; }
 
@@ -184,14 +189,28 @@ private:
     QList <QString> _all_roi_suffex;
     QList <QString> _all_region_links_suffex;
 
+    // Guards all five _*_fileinfo_list maps below. They are written by the
+    // merges in _poll_load_jobs() and by the reload_* paths on the GUI thread,
+    // and read by get_MapsH5_Model()/get_RAW_Model()/_load_region_links(),
+    // which MapsWorkspaceFilesWidget runs on a thread pool thread while later
+    // directory scans are still finishing. Hold it only around the map access,
+    // never across a file load.
+    std::mutex _fileinfo_mutex;
+
     std::map<QString, QFileInfo> _h5_fileinfo_list;
     std::map<QString, QFileInfo> _raw_fileinfo_list;
 
-    // Scratch targets for the load() jobs that all feed _raw_fileinfo_list.
-    // Each pool thread writes only its own map; _poll_load_jobs() merges them in.
+    // Scratch targets for the load() jobs. Each pool thread writes only its own
+    // map, so the jobs never touch a shared container; _poll_load_jobs() merges
+    // them into the lists above under _fileinfo_mutex.
     std::map<QString, QFileInfo> _raw_scan_fileinfo_scratch;
     std::map<QString, QFileInfo> _mda_fileinfo_scratch;
     std::map<QString, QFileInfo> _esrf_fileinfo_scratch;
+    std::map<QString, QFileInfo> _vlm_fileinfo_scratch;
+    std::map<QString, QFileInfo> _h5_fileinfo_scratch;
+    std::map<QString, QFileInfo> _roi_fileinfo_scratch;
+    std::map<QString, QFileInfo> _region_links_fileinfo_scratch;
+
     std::map<QString, QFileInfo> _vlm_fileinfo_list;
     std::map<QString, QFileInfo> _roi_fileinfo_list;
     std::map<QString, QFileInfo> _region_links_fileinfo_list;

@@ -13,6 +13,8 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QModelIndex>
+#include <QPersistentModelIndex>
+#include <QPointer>
 #include <QSplitter>
 #include <QTabBar>
 #include <QTableWidget>
@@ -47,7 +49,7 @@ AbstractImageWidget::AbstractImageWidget(int rows, int cols, bool compact_view, 
    m_treeModel = std::make_unique<AnnotationTreeModel>();
    connect(m_treeModel.get(), &AnnotationTreeModel::dataChanged, this, &AbstractImageWidget::modelDataChanged);
 
-   m_selectionModel = new QItemSelectionModel(m_treeModel.get());
+   m_selectionModel = new QItemSelectionModel(m_treeModel.get(), this);
 
    m_annoTreeView = new QTreeView();
    m_annoTreeView->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -272,30 +274,46 @@ void AbstractImageWidget::deleteItem()
 
    if (m_selectionModel->hasSelection())
    {
-      QModelIndexList selectedIndexes = m_selectionModel->selectedRows();
+      QList<QPersistentModelIndex> selectedIndexes;
+      QList<QPointer<AbstractGraphicsItem>> selectedItems;
+      const QModelIndexList currentSelection = m_selectionModel->selectedRows();
+      selectedIndexes.reserve(currentSelection.size());
+      selectedItems.reserve(currentSelection.size());
+      for (const QModelIndex& index : currentSelection)
+      {
+         selectedIndexes.append(QPersistentModelIndex(index));
+         selectedItems.append(QPointer<AbstractGraphicsItem>(
+               static_cast<AbstractGraphicsItem*>(index.internalPointer())));
+      }
 
       //display message box
-      QMessageBox msgBox;
+      QPointer<AbstractImageWidget> self(this);
+      QMessageBox msgBox(this);
       msgBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
       msgBox.setDefaultButton(QMessageBox::No);
       msgBox.setText("Are you sure you want to delete the selected items?");
       int ret = msgBox.exec();
 
-      if (ret == QMessageBox::Yes)
+      if (self.isNull() || ret != QMessageBox::Yes || m_treeModel == nullptr)
       {
-         for (int i = selectedIndexes.count() - 1; i >= 0; i--)
+         return;
+      }
+
+      for (int i = selectedIndexes.count() - 1; i >= 0; i--)
+      {
+         const QPersistentModelIndex& persistentIndex = selectedIndexes[i];
+         const QPointer<AbstractGraphicsItem>& item = selectedItems[i];
+         if (false == persistentIndex.isValid()
+             || persistentIndex.model() != m_treeModel.get()
+             || item.isNull()
+             || persistentIndex.internalPointer() != item.data())
          {
-            QModelIndex index = selectedIndexes[i];
-            AbstractGraphicsItem* item = static_cast<AbstractGraphicsItem*>(index.internalPointer());
-
-            if (item != nullptr)
-            {
-                emit deletedAnnotation(item);
-            }
-
-            m_treeModel->removeRow(index.row(), index);
-            
+            continue;
          }
+
+         const QModelIndex index = persistentIndex;
+         emit deletedAnnotation(item.data());
+         m_treeModel->removeRow(index.row(), index);
       }
    }
 
@@ -506,10 +524,41 @@ void AbstractImageWidget::modelDataChanged(const QModelIndex& topLeft,
 
 void AbstractImageWidget::setAnnotationModel(AnnotationTreeModel *model)
 {
+   if (model == m_treeModel.get())
+   {
+      return;
+   }
+
+   // The view and every scene must stop observing the old selection model before
+   // either it or its model is destroyed.
+   m_annoTreeView->setModel(nullptr);
+   m_imageViewWidget->setSceneSelectionModel(nullptr);
+   m_imageViewWidget->setSceneModel(nullptr);
+
+   if (m_treeModel != nullptr)
+   {
+      disconnect(m_treeModel.get(), &AnnotationTreeModel::dataChanged,
+                 this, &AbstractImageWidget::modelDataChanged);
+   }
+
+   delete m_selectionModel;
+   m_selectionModel = nullptr;
 
    m_treeModel.reset(model);
+
+   if (m_treeModel != nullptr)
+   {
+      connect(m_treeModel.get(), &AnnotationTreeModel::dataChanged,
+              this, &AbstractImageWidget::modelDataChanged);
+      m_selectionModel = new QItemSelectionModel(m_treeModel.get(), this);
+   }
+
    m_annoTreeView->setModel(m_treeModel.get());
-   m_imageViewWidget->setSceneModel(m_treeModel.get());
+   if (m_selectionModel != nullptr)
+   {
+      m_annoTreeView->setSelectionModel(m_selectionModel);
+   }
+   m_imageViewWidget->setSceneModelAndSelection(m_treeModel.get(), m_selectionModel);
 
 }
 
@@ -686,19 +735,30 @@ void AbstractImageWidget::treeDoubleClicked(const QModelIndex& index)
 
    if (index.isValid())
    {
-      AbstractGraphicsItem* item =
-            static_cast<AbstractGraphicsItem*>(index.internalPointer());
+      const QPersistentModelIndex persistentIndex(index);
+      QPointer<AbstractGraphicsItem> item(
+            static_cast<AbstractGraphicsItem*>(index.internalPointer()));
 
-      if (item != nullptr)
+      if (false == item.isNull())
       {
-         QVariant data = item->data(0, index.column());
+         QVariant data = item->data(0, persistentIndex.column());
          if (data.typeId() == QMetaType::QColor)
          {
+            QPointer<AbstractImageWidget> self(this);
             QColor color = QColorDialog::getColor(data.toString(), this);
-            if (color.isValid())
+            if (self.isNull()
+                || false == color.isValid()
+                || m_treeModel == nullptr
+                || false == persistentIndex.isValid()
+                || persistentIndex.model() != m_treeModel.get()
+                || item.isNull()
+                || persistentIndex.internalPointer() != item.data())
             {
-               item->setData(index, color);
+               return;
             }
+
+            const QModelIndex currentIndex = persistentIndex;
+            item->setData(currentIndex, color);
          }
          else if (data.typeId() == QMetaType::QIcon)
          {            

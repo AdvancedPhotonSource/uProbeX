@@ -10,6 +10,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QComboBox>
+#include <algorithm>
 
 using namespace gstar;
 
@@ -17,8 +18,6 @@ using namespace gstar;
 
 ImageViewToolBar::ImageViewToolBar(ImageViewWidget* widget)
 {
-   connect(widget, &ImageViewWidget::resetZoomToolBar, this, &ImageViewToolBar::resetZoomToolBar);
-
    m_toolbar = new QToolBar();
    m_cursorAction = std::make_unique<QAction>(QIcon(":images/cursor.png"),
                                 tr("Cursor"),
@@ -53,10 +52,7 @@ ImageViewToolBar::ImageViewToolBar(ImageViewWidget* widget)
    m_zoomPercent = new QComboBox();
    m_zoomPercent->setEditable(true);
 
-   m_imageWidget.push_back(widget);
-
-   for(auto &itr : m_imageWidget)
-        itr->setZoomPercentWidget(m_zoomPercent);
+   appendImageViewWidget(widget);
 
    m_zoomSettings.push_front(12.5);
    m_zoomSettings.push_front(25);
@@ -103,23 +99,49 @@ ImageViewToolBar::ImageViewToolBar(ImageViewWidget* widget)
 
 ImageViewToolBar::~ImageViewToolBar()
 {
-
+    clearImageViewWidgets();
 }
 
 //---------------------------------------------------------------------------
 
 void ImageViewToolBar::appendImageViewWidget(ImageViewWidget* widget)
 {
-    m_imageWidget.push_back(widget);
+    m_imageWidget.erase(
+        std::remove_if(m_imageWidget.begin(), m_imageWidget.end(),
+                       [](const QPointer<ImageViewWidget>& item) { return item.isNull(); }),
+        m_imageWidget.end());
 
-    for(auto &itr : m_imageWidget)
-         itr->setZoomPercentWidget(m_zoomPercent);
+    if (widget == nullptr)
+    {
+        return;
+    }
+    const auto existing = std::find_if(
+        m_imageWidget.begin(), m_imageWidget.end(),
+        [widget](const QPointer<ImageViewWidget>& item) { return item.data() == widget; });
+    if (existing != m_imageWidget.end())
+    {
+        return;
+    }
+
+    m_imageWidget.push_back(QPointer<ImageViewWidget>(widget));
+    connect(widget, &ImageViewWidget::resetZoomToolBar,
+            this, &ImageViewToolBar::resetZoomToolBar, Qt::UniqueConnection);
+    widget->setZoomPercentWidget(m_zoomPercent);
 }
 
 //---------------------------------------------------------------------------
 
 void ImageViewToolBar::clearImageViewWidgets()
 {
+    for (const auto& widget : m_imageWidget)
+    {
+        if (widget != nullptr)
+        {
+            disconnect(widget, &ImageViewWidget::resetZoomToolBar,
+                       this, &ImageViewToolBar::resetZoomToolBar);
+            widget->setZoomPercentWidget(nullptr);
+        }
+    }
     m_imageWidget.clear();
 }
 
@@ -129,7 +151,9 @@ void ImageViewToolBar::clickCursor()
 {
 
     for(auto &itr : m_imageWidget)
-        itr->clickCursor();
+    {
+        if (itr != nullptr) itr->clickCursor();
+    }
 
 }
 
@@ -138,7 +162,9 @@ void ImageViewToolBar::clickCursor()
 void ImageViewToolBar::clickZoomIn()
 {
    for(auto &itr : m_imageWidget)
-        itr->clickZoomIn();
+   {
+      if (itr != nullptr) itr->clickZoomIn();
+   }
 
 }
 
@@ -160,7 +186,9 @@ void ImageViewToolBar::clickFill()
    //m_cursorAction->setChecked(true);
    
    for(auto &itr : m_imageWidget)
-        itr->clickFill();
+   {
+      if (itr != nullptr) itr->clickFill();
+   }
 
    /*
    // Set scene mode
@@ -181,7 +209,9 @@ void ImageViewToolBar::clickZoomOriginal()
 {
 
     for(auto &itr : m_imageWidget)
-        itr->clickZoomOriginal();
+    {
+        if (itr != nullptr) itr->clickZoomOriginal();
+    }
 
 }
 
@@ -191,7 +221,9 @@ void ImageViewToolBar::clickZoomOut()
 {
 
     for(auto &itr : m_imageWidget)
-        itr->clickZoomOut();
+    {
+        if (itr != nullptr) itr->clickZoomOut();
+    }
 
 }
 

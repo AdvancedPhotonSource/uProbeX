@@ -109,7 +109,10 @@ bool ImageViewWidget::pixelPosToDataIndex(const QPointF& pix_pos,
 
 void ImageViewWidget::setCoordsVisible(bool val)
 {
-    m_coordWidget->setVisible(val, val, val);
+    if (m_coordWidget != nullptr)
+    {
+        m_coordWidget->setVisible(val, val, val);
+    }
 }
 
 //---------------------------------------------------------------------------
@@ -127,9 +130,14 @@ QImage ImageViewWidget::generate_img(ArrayXXr<float>& int_img, QVector<QRgb>& co
     {
         if (props.global_contrast)
         {
-            // normalize contrast
-            counts_max = counts_min + ((counts_max - counts_min) * props.contrast_max);
-            counts_min = counts_min + ((counts_max - counts_min) * props.contrast_min);
+            // normalize contrast. Both percentages apply to the original span,
+            // so it has to be captured first - assigning counts_max before
+            // reading it again made the min handle scale the already narrowed
+            // range, moving the low limit whenever the high handle was dragged.
+            const float base = counts_min;
+            const float span = counts_max - counts_min;
+            counts_max = base + (span * props.contrast_max);
+            counts_min = base + (span * props.contrast_min);
         }
         else
         {
@@ -241,14 +249,20 @@ void ImageViewWidget::enterEvent(QEvent * event)
 void ImageViewWidget::leaveEvent(QEvent * event)
 {
 
-   if(set_null_mouse_pos)
+   if(set_null_mouse_pos && m_coordWidget != nullptr)
         m_coordWidget -> setnullptr();
 
    QLayout* lout = layout();
-   QWidget* w = lout->itemAt(lout->count()-1)->widget();
-   CoordinateWidget* lightToMicroCoordWidget = dynamic_cast<CoordinateWidget*>(w);
-   if(set_null_mouse_pos)
-        lightToMicroCoordWidget->setnullptr();
+   if (set_null_mouse_pos && lout != nullptr && lout->count() > 0)
+   {
+      QLayoutItem* item = lout->itemAt(lout->count() - 1);
+      QWidget* w = item != nullptr ? item->widget() : nullptr;
+      CoordinateWidget* lightToMicroCoordWidget = dynamic_cast<CoordinateWidget*>(w);
+      if (lightToMicroCoordWidget != nullptr)
+      {
+         lightToMicroCoordWidget->setnullptr();
+      }
+   }
 
    QWidget::leaveEvent(event);
 
@@ -259,7 +273,10 @@ void ImageViewWidget::leaveEvent(QEvent * event)
 void ImageViewWidget::setCoordinateModel(CoordinateModel* model)
 {
 
-   m_coordWidget->setModel(model);
+   if (m_coordWidget != nullptr)
+   {
+      m_coordWidget->setModel(model);
+   }
 
 }
 
@@ -280,8 +297,19 @@ void ImageViewWidget::sceneRectUpdated(const QRectF& rect)
 void ImageViewWidget::setZoomPercentWidget(QComboBox* zoomPercent)
 {
 
-    m_zoomPercent  = zoomPercent;
-    connect(m_zoomPercent, &QComboBox::currentIndexChanged, this, &ImageViewWidget::zoomValueChanged);
+    if (m_zoomPercent != nullptr)
+    {
+        disconnect(m_zoomPercent.data(), &QComboBox::currentIndexChanged,
+                   this, &ImageViewWidget::zoomValueChanged);
+    }
+
+    m_zoomPercent = zoomPercent;
+    if (m_zoomPercent == nullptr)
+    {
+        return;
+    }
+    connect(m_zoomPercent.data(), &QComboBox::currentIndexChanged,
+            this, &ImageViewWidget::zoomValueChanged, Qt::UniqueConnection);
     updateZoomPercentage();
 
 }
@@ -295,11 +323,13 @@ void ImageViewWidget::updateZoomPercentage()
 
     qreal wp = getCurrentZoomPercent();
 
-    disconnect(m_zoomPercent, &QComboBox::currentIndexChanged, this, &ImageViewWidget::zoomValueChanged);
+    disconnect(m_zoomPercent.data(), &QComboBox::currentIndexChanged,
+               this, &ImageViewWidget::zoomValueChanged);
 
     m_zoomPercent->setEditText(QString("%1").arg(wp, 0, 'f',  0));
 
-    connect(m_zoomPercent, &QComboBox::currentIndexChanged, this, &ImageViewWidget::zoomValueChanged);
+    connect(m_zoomPercent.data(), &QComboBox::currentIndexChanged,
+            this, &ImageViewWidget::zoomValueChanged, Qt::UniqueConnection);
 
 }
 

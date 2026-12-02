@@ -508,8 +508,23 @@ bool AttributeGroupModel::setData(const QModelIndex &index,
    }
    else
    {
+      if (parent.row() < 0 || parent.row() >= m_groups.size())
+      {
+         return false;
+      }
       AttributeGroup* mGroup = m_groups.at(parent.row());
+      if (mGroup == nullptr)
+      {
+         return false;
+      }
       Attribute* attr = mGroup->getAttrAt(index.row());
+      // getAttrAt() returns nullptr for an out of range row, and data() already
+      // checks for that. An editor committing onto a row that was removed while
+      // it was open reaches here with a stale row.
+      if (attr == nullptr)
+      {
+         return false;
+      }
       // Set data
       if (column == NAME)
       {

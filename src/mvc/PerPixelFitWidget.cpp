@@ -83,8 +83,14 @@ void PerPixelFitWidget::runProcessing()
     _analysis_job->output_dir = _analysis_job->dataset_directory;
 
     // Everything that reads a widget stays here, on the GUI thread.
+    // Validate before marking the widget running: updateAnalysisJob() warns and
+    // bails on a bad detector string, and starting the worker anyway ran a fit
+    // over an empty job and then reported progress against a range never set.
+    if (false == _optionsWidget->updateAnalysisJob<double>(*_analysis_job))
+    {
+        return;
+    }
     _optionsWidget->setRunning();
-    _optionsWidget->updateAnalysisJob<double>(*_analysis_job);
 
     data_struct::Analysis_Job<double>* analysis_job = _analysis_job.get();
     Callback_Func_Status_Def* status_func = &_optionsWidget->status_callback_func;
@@ -95,6 +101,11 @@ void PerPixelFitWidget::runProcessing()
     {
         try
         {
+            // The whole fit runs under the lock: process_dataset_files() and
+            // friends are XRF-Maps library calls that do their own HDF5 IO and
+            // cannot take it themselves. The guard tells GUI thread entry
+            // points to decline rather than block for the length of the fit.
+            hdf5::Long_Job_Guard hdf5_long_job;
             hdf5::Lock hdf5_lock(hdf5::mutex());
             if (io::file::init_analysis_job_detectors(analysis_job))
             {

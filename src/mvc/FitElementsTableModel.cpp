@@ -252,7 +252,23 @@ void FitElementsTableModel::appendElement(const std::shared_ptr<data_struct::Fit
     {
         return;
     }
-    if(data_struct::Element_Info_Map<double>::inst()->contains(element->symbol()))
+    const bool is_known_element = data_struct::Element_Info_Map<double>::inst()->contains(element->symbol());
+    // Checked before beginResetModel() so the early out cannot escape the reset.
+    if(false == is_known_element)
+    {
+        if(element->full_name() == STR_COMPTON_AMPLITUDE || element->full_name() == STR_COHERENT_SCT_AMPLITUDE)
+        {
+            return;
+        }
+    }
+    // The sort below reorders existing rows, so this is a structural change, not
+    // a data change. dataChanged + an unpaired layoutChanged() left the
+    // selection model holding its old (row, TreeItem*) pair while the rows moved
+    // underneath it: selecting an element and then adding one that sorts before
+    // it made Delete Element erase the right element from the dict but remove a
+    // different row from the table. Same reasoning as updateFitElements().
+    beginResetModel();
+    if(is_known_element)
     {
         int idx = element->Z();
         const std::string el_name = element->full_name();
@@ -280,10 +296,6 @@ void FitElementsTableModel::appendElement(const std::shared_ptr<data_struct::Fit
     }
     else // custom peak
     {
-        if(element->full_name() == STR_COMPTON_AMPLITUDE || element->full_name() == STR_COHERENT_SCT_AMPLITUDE)
-        {
-            return;
-        }
         int idx = 90000;
         while(_nodes.count(idx) > 0)
         {
@@ -295,10 +307,7 @@ void FitElementsTableModel::appendElement(const std::shared_ptr<data_struct::Fit
     }
     std::sort(_row_indicies.begin(), _row_indicies.end());
 
-    QModelIndex topLeft = index(0, 0);
-    QModelIndex bottomRight = index(_row_indicies.size() - 1, NUM_PROPS - 1);
-    emit dataChanged(topLeft, bottomRight);
-    emit layoutChanged();
+    endResetModel();
 }
 
 //---------------------------------------------------------------------------

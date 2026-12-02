@@ -195,11 +195,20 @@ void MapsWorkspaceModel::load(QString filepath)
         // at once. std::map insertion is not thread safe and they rebalance the same
         // tree, and on top of that get_raw_file_list() handed the GUI a reference to
         // that map while they were running. Each job now fills its own map and
-        // _poll_load_jobs() merges the result in when the job reports done, so
-        // _raw_fileinfo_list is only ever touched on the GUI thread.
+        // _poll_load_jobs() merges the result in when the job reports done.
+        //
+        // Jobs 2 to 5 wrote straight into their member maps, which has the same
+        // problem from the other side: get_MapsH5_Model() and _load_region_links()
+        // run on a pool thread and read _h5_fileinfo_list / _region_links_fileinfo_list
+        // while those jobs are still filling them. They use scratch maps too now,
+        // and every access to a member list goes through _fileinfo_mutex.
         _raw_scan_fileinfo_scratch.clear();
         _mda_fileinfo_scratch.clear();
         _esrf_fileinfo_scratch.clear();
+        _vlm_fileinfo_scratch.clear();
+        _h5_fileinfo_scratch.clear();
+        _roi_fileinfo_scratch.clear();
+        _region_links_fileinfo_scratch.clear();
 
         // if check for esrf
         if (Preferences::inst()->getValue(STR_SEARCH_SUB_DIR_FOR_DATASETS).toBool())
@@ -224,10 +233,10 @@ void MapsWorkspaceModel::load(QString filepath)
 
         _load_job_queue[0] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, ".", _raw_suffex, &_raw_scan_fileinfo_scratch, check_raw_h5, false);
         _load_job_queue[1] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, "mda", _mda_suffex, &_mda_fileinfo_scratch, check_raw_mda, false);
-        _load_job_queue[2] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, "vlm", _vlm_suffex, &_vlm_fileinfo_list, check_vlm, false);
-        _load_job_queue[3] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, "img.dat", _all_h5_suffex, &_h5_fileinfo_list, check_imgdat_h5, false);
-        _load_job_queue[4] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, "rois", _all_roi_suffex, &_roi_fileinfo_list, check_roi, false);
-        _load_job_queue[5] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, "VLM/region_links", _all_region_links_suffex, &_region_links_fileinfo_list, check_region_link, false);
+        _load_job_queue[2] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, "vlm", _vlm_suffex, &_vlm_fileinfo_scratch, check_vlm, false);
+        _load_job_queue[3] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, "img.dat", _all_h5_suffex, &_h5_fileinfo_scratch, check_imgdat_h5, false);
+        _load_job_queue[4] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, "rois", _all_roi_suffex, &_roi_fileinfo_scratch, check_roi, false);
+        _load_job_queue[5] = Global_Thread_Pool::inst()->enqueue(get_filesnames_in_directory, *_dir, "VLM/region_links", _all_region_links_suffex, &_region_links_fileinfo_scratch, check_region_link, false);
 
         _is_fit_params_loaded = load_fit_params();
 
@@ -276,32 +285,42 @@ void MapsWorkspaceModel::_poll_load_jobs()
 
         // Only bookkeeping here. The signals go out below, once every map this tick
         // touches is consistent and the finished jobs are off the queue.
-        switch (itr.first)
+        // The job is finished, so its scratch map is no longer being written.
+        // The lock is against the other readers - get_MapsH5_Model() and
+        // friends run on pool threads for jobs that are still in flight.
         {
-        case 0:
-            _is_raw_loaded = job_result;
-            // The job is finished, so this merge and every reader of
-            // _raw_fileinfo_list are now on the same thread.
-            _raw_fileinfo_list.insert(_raw_scan_fileinfo_scratch.begin(), _raw_scan_fileinfo_scratch.end());
-            break;
-        case 1:
-            _is_raw_loaded = job_result;
-            _raw_fileinfo_list.insert(_mda_fileinfo_scratch.begin(), _mda_fileinfo_scratch.end());
-            break;
-        case 2:
-            _is_vlm_loaded = job_result;
-            break;
-        case 3:
-            _is_imgdat_loaded = job_result;
-            break;
-        case 4:
-            _is_rois_loaded = job_result;
-            break;
-        case 6:
-            _raw_fileinfo_list.insert(_esrf_fileinfo_scratch.begin(), _esrf_fileinfo_scratch.end());
-            break;
-        default:
-            break;
+            std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+            switch (itr.first)
+            {
+            case 0:
+                _is_raw_loaded = job_result;
+                _raw_fileinfo_list.insert(_raw_scan_fileinfo_scratch.begin(), _raw_scan_fileinfo_scratch.end());
+                break;
+            case 1:
+                _is_raw_loaded = job_result;
+                _raw_fileinfo_list.insert(_mda_fileinfo_scratch.begin(), _mda_fileinfo_scratch.end());
+                break;
+            case 2:
+                _is_vlm_loaded = job_result;
+                _vlm_fileinfo_list.insert(_vlm_fileinfo_scratch.begin(), _vlm_fileinfo_scratch.end());
+                break;
+            case 3:
+                _is_imgdat_loaded = job_result;
+                _h5_fileinfo_list.insert(_h5_fileinfo_scratch.begin(), _h5_fileinfo_scratch.end());
+                break;
+            case 4:
+                _is_rois_loaded = job_result;
+                _roi_fileinfo_list.insert(_roi_fileinfo_scratch.begin(), _roi_fileinfo_scratch.end());
+                break;
+            case 5:
+                _region_links_fileinfo_list.insert(_region_links_fileinfo_scratch.begin(), _region_links_fileinfo_scratch.end());
+                break;
+            case 6:
+                _raw_fileinfo_list.insert(_esrf_fileinfo_scratch.begin(), _esrf_fileinfo_scratch.end());
+                break;
+            default:
+                break;
+            }
         }
     }
 
@@ -393,10 +412,22 @@ void MapsWorkspaceModel::_wait_for_load_jobs()
 // have to let the initial load finish first. Refresh is a button, so it can be
 // pressed while the workspace is still loading.
 
+// _wait_for_load_jobs() only drains the directory scans. An open started from
+// MapsWorkspaceFilesWidget runs on its own future and can still be reading these
+// maps on a pool thread, so each rescan goes into a local map and is published
+// under _fileinfo_mutex. The scan itself must not hold the lock - it walks the
+// filesystem and would block the reader for its whole duration.
+
 void MapsWorkspaceModel::reload_raw()
 {
     _wait_for_load_jobs();
-    _is_raw_loaded = get_filesnames_in_directory(*_dir, "mda", _mda_suffex, &_raw_fileinfo_list, check_raw_mda, false);
+    std::map<QString, QFileInfo> scratch;
+    const bool loaded = get_filesnames_in_directory(*_dir, "mda", _mda_suffex, &scratch, check_raw_mda, false);
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        _is_raw_loaded = loaded;
+        _raw_fileinfo_list.insert(scratch.begin(), scratch.end());
+    }
     emit doneLoadingRAW();
 }
 
@@ -405,7 +436,13 @@ void MapsWorkspaceModel::reload_raw()
 void MapsWorkspaceModel::reload_analyzed()
 {
     _wait_for_load_jobs();
-    _is_imgdat_loaded = get_filesnames_in_directory(*_dir, "img.dat", _all_h5_suffex, &_h5_fileinfo_list, check_imgdat_h5, false);
+    std::map<QString, QFileInfo> scratch;
+    const bool loaded = get_filesnames_in_directory(*_dir, "img.dat", _all_h5_suffex, &scratch, check_imgdat_h5, false);
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        _is_imgdat_loaded = loaded;
+        _h5_fileinfo_list.insert(scratch.begin(), scratch.end());
+    }
     emit doneLoadingImgDat();
 }
 
@@ -414,7 +451,13 @@ void MapsWorkspaceModel::reload_analyzed()
 void MapsWorkspaceModel::reload_vlm()
 {
     _wait_for_load_jobs();
-    _is_vlm_loaded = get_filesnames_in_directory(*_dir, "vlm", _vlm_suffex, &_vlm_fileinfo_list, check_vlm, false);
+    std::map<QString, QFileInfo> scratch;
+    const bool loaded = get_filesnames_in_directory(*_dir, "vlm", _vlm_suffex, &scratch, check_vlm, false);
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        _is_vlm_loaded = loaded;
+        _vlm_fileinfo_list.insert(scratch.begin(), scratch.end());
+    }
     emit doneLoadingVLM();
 }
 
@@ -423,8 +466,12 @@ void MapsWorkspaceModel::reload_vlm()
 void MapsWorkspaceModel::reload_roi()
 {
     _wait_for_load_jobs();
-    _roi_fileinfo_list.clear();
-    get_filesnames_in_directory(*_dir, "rois", _all_roi_suffex, &_roi_fileinfo_list, check_roi, false);
+    std::map<QString, QFileInfo> scratch;
+    get_filesnames_in_directory(*_dir, "rois", _all_roi_suffex, &scratch, check_roi, false);
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        _roi_fileinfo_list = std::move(scratch);
+    }
 }
 
 //---------------------------------------------------------------------------
@@ -432,8 +479,12 @@ void MapsWorkspaceModel::reload_roi()
 void MapsWorkspaceModel::reload_region_link()
 {
     _wait_for_load_jobs();
-    _region_links_fileinfo_list.clear();
-    get_filesnames_in_directory(*_dir, "VLM/region_links", _all_region_links_suffex, &_region_links_fileinfo_list, check_region_link, false);
+    std::map<QString, QFileInfo> scratch;
+    get_filesnames_in_directory(*_dir, "VLM/region_links", _all_region_links_suffex, &scratch, check_region_link, false);
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        _region_links_fileinfo_list = std::move(scratch);
+    }
 }
 
 //---------------------------------------------------------------------------
@@ -448,13 +499,21 @@ void MapsWorkspaceModel::unload()
     _vlm_models.clear();
 
     _fit_params_override_dict.clear();
-    _raw_fileinfo_list.clear();
-    _raw_scan_fileinfo_scratch.clear();
-    _mda_fileinfo_scratch.clear();
-    _esrf_fileinfo_scratch.clear();
-    _vlm_fileinfo_list.clear();
-    _h5_fileinfo_list.clear();
-    _roi_fileinfo_list.clear();
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        _raw_fileinfo_list.clear();
+        _raw_scan_fileinfo_scratch.clear();
+        _mda_fileinfo_scratch.clear();
+        _esrf_fileinfo_scratch.clear();
+        _vlm_fileinfo_scratch.clear();
+        _h5_fileinfo_scratch.clear();
+        _roi_fileinfo_scratch.clear();
+        _region_links_fileinfo_scratch.clear();
+        _vlm_fileinfo_list.clear();
+        _h5_fileinfo_list.clear();
+        _roi_fileinfo_list.clear();
+        _region_links_fileinfo_list.clear();
+    }
 
     _is_fit_params_loaded = false;
     _is_raw_loaded = false;
@@ -470,7 +529,16 @@ void MapsWorkspaceModel::unload()
 
 void MapsWorkspaceModel::_load_region_links(QString name, std::shared_ptr<MapsH5Model> model)
 {
-    for (auto& itr : _region_links_fileinfo_list)
+    // Snapshot under the lock, then iterate the copy: this runs on a pool
+    // thread and job 5 may still be merging into the member map. The image
+    // loads below must not hold the lock.
+    std::map<QString, QFileInfo> region_links;
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        region_links = _region_links_fileinfo_list;
+    }
+
+    for (auto& itr : region_links)
     {
         QStringList flist = itr.second.baseName().split("@");
         if (flist.count() > 1)
@@ -500,10 +568,23 @@ std::shared_ptr<MapsH5Model> MapsWorkspaceModel::get_MapsH5_Model(QString name)
     {
         return _h5_models[name];
     }
-    if(_h5_fileinfo_list.count(name) > 0)
+    // Resolve the name under the lock and release it before loading: this runs
+    // on a pool thread while later directory scans may still be merging.
+    QFileInfo fileInfo;
+    bool found = false;
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        auto f_itr = _h5_fileinfo_list.find(name);
+        if (f_itr != _h5_fileinfo_list.end())
+        {
+            fileInfo = f_itr->second;
+            found = true;
+        }
+    }
+
+    if(found)
     {
         std::shared_ptr<MapsH5Model> model = std::make_shared<MapsH5Model>();
-        QFileInfo fileInfo = _h5_fileinfo_list[name];
         if (model->load(fileInfo.absoluteFilePath()))
         {
             // There used to be a QApplication::processEvents() here. It bought one
@@ -541,20 +622,41 @@ std::shared_ptr<MapsH5Model> MapsWorkspaceModel::get_MapsH5_Model(QString name)
 
 RAW_Model* MapsWorkspaceModel::get_RAW_Model(QString name)
 {
+    // ImageStackControlWidget::onLoad_Model() calls this on the GUI thread, so
+    // it must not block behind a running per pixel / batch fit.
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, can not open " << name.toStdString() << "\n";
+        return nullptr;
+    }
 	hdf5::Lock hdf5_lock(hdf5::mutex());
 	
     if(_raw_models.count(name) > 0)
     {
         return _raw_models[name].get();
     }
-    if(_raw_fileinfo_list.count(name) > 0)
+    // Resolve under the lock and release before loading. The previous
+    // _raw_fileinfo_list[name] was also a mutating operator[], inserting a
+    // default entry on a miss while the GUI thread merged into the same map.
+    QFileInfo fileInfo;
+    bool found = false;
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        auto f_itr = _raw_fileinfo_list.find(name);
+        if (f_itr != _raw_fileinfo_list.end())
+        {
+            fileInfo = f_itr->second;
+            found = true;
+        }
+    }
+
+    if(found)
     {
         auto model = std::make_unique<RAW_Model>();
         for(auto &itr : _fit_params_override_dict)
         {
             model->setParamOverride(itr.first, itr.second);
         }
-        QFileInfo fileInfo = _raw_fileinfo_list[name];
         if(io::file::File_Scan::inst()->get_total_count() == 0)
 		{
             QString search_path = fileInfo.absolutePath();
@@ -586,10 +688,22 @@ VLM_Model* MapsWorkspaceModel::get_VLM_Model(QString name)
     {
         return _vlm_models[name].get();
     }
-    if(_vlm_fileinfo_list.count(name) > 0)
+    // Resolve under the lock; job 2 may still be merging into the list.
+    QFileInfo fileInfo;
+    bool found = false;
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        auto f_itr = _vlm_fileinfo_list.find(name);
+        if (f_itr != _vlm_fileinfo_list.end())
+        {
+            fileInfo = f_itr->second;
+            found = true;
+        }
+    }
+
+    if(found)
     {
         std::unique_ptr<VLM_Model> model;
-        QFileInfo fileInfo = _vlm_fileinfo_list[name];
         QString ext = fileInfo.suffix().toLower();
         if (ext == "tif" || ext == "tiff")
         {
@@ -615,6 +729,42 @@ VLM_Model* MapsWorkspaceModel::get_VLM_Model(QString name)
     }
 
     return nullptr;
+}
+
+//---------------------------------------------------------------------------
+
+// Copies, not references. A caller iterating one of these on the GUI thread
+// would otherwise be walking a std::map that a directory scan job or an open
+// running on a pool thread is still inserting into.
+
+std::map<QString, QFileInfo> MapsWorkspaceModel::get_hdf5_file_list()
+{
+    std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+    return _h5_fileinfo_list;
+}
+
+//---------------------------------------------------------------------------
+
+std::map<QString, QFileInfo> MapsWorkspaceModel::get_raw_file_list()
+{
+    std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+    return _raw_fileinfo_list;
+}
+
+//---------------------------------------------------------------------------
+
+std::map<QString, QFileInfo> MapsWorkspaceModel::get_vlm_file_list()
+{
+    std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+    return _vlm_fileinfo_list;
+}
+
+//---------------------------------------------------------------------------
+
+std::map<QString, QFileInfo> MapsWorkspaceModel::get_roi_file_list()
+{
+    std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+    return _roi_fileinfo_list;
 }
 
 //---------------------------------------------------------------------------
@@ -658,6 +808,7 @@ std::vector<QString> MapsWorkspaceModel::get_loaded_vlm_names()
 QStringList MapsWorkspaceModel::get_raw_names_as_qstringlist()
 {
     QStringList  ret;
+    std::lock_guard<std::mutex> lock(_fileinfo_mutex);
     for (auto& itr : _raw_fileinfo_list)
     {
         ret.push_back(itr.first);
@@ -670,6 +821,7 @@ QStringList MapsWorkspaceModel::get_raw_names_as_qstringlist()
 QStringList MapsWorkspaceModel::get_h5_names_as_qstringlist()
 {
     QStringList  ret;
+    std::lock_guard<std::mutex> lock(_fileinfo_mutex);
     for (auto& itr : _h5_fileinfo_list)
     {
         ret.push_back(itr.first);
@@ -682,6 +834,7 @@ QStringList MapsWorkspaceModel::get_h5_names_as_qstringlist()
 QStringList MapsWorkspaceModel::get_vlm_names_as_qstringlist()
 {
     QStringList  ret;
+    std::lock_guard<std::mutex> lock(_fileinfo_mutex);
     for (auto& itr : _vlm_fileinfo_list)
     {
         ret.push_back(itr.first);
@@ -870,7 +1023,15 @@ data_struct::Fit_Element_Map_Dict<double>* MapsWorkspaceModel::getElementToFit(i
 
 void MapsWorkspaceModel::_roi_files_to_num()
 {
-    for(auto itr : _roi_fileinfo_list)
+    // Snapshot: each iteration opens and parses a file, which must not be done
+    // holding the lock.
+    std::map<QString, QFileInfo> roi_files;
+    {
+        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+        roi_files = _roi_fileinfo_list;
+    }
+
+    for(auto itr : roi_files)
     {
         _roi_count_map[itr.second.baseName()] = 0;
         QFile roiFile(itr.second.absoluteFilePath());

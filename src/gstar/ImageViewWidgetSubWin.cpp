@@ -779,7 +779,9 @@ void ImageViewWidgetSubWin::zoomValueChanged(int val)
    bool isOK = false;
    float value = m_zoomPercent->currentText().toFloat(&isOK);
    if (!isOK || value < 12.5 || value > 800) {
-      m_zoomPercent->removeItem(m_zoomPercent->currentIndex());
+      // Do NOT removeItem() here - this is the combo's own currentIndexChanged
+      // handler, so removing the current row selects the next one and re-emits,
+      // re-entering this slot. Restoring the edit text is enough.
       updateZoomPercentage();
       return;
    }

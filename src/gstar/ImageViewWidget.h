@@ -18,6 +18,7 @@
 #include <QGraphicsView>
 #include <QIcon>
 #include <QPixmap>
+#include <QPointer>
 #include <QStandardItemModel>
 #include <QTableView>
 #include <QToolBar>
@@ -338,7 +339,7 @@ protected:
 
    QCursor m_zoomOutCursor;
 
-   QComboBox* m_zoomPercent;
+   QPointer<QComboBox> m_zoomPercent;
 
    int _grid_rows;
 

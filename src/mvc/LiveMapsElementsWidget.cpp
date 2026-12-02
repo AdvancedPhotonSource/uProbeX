@@ -176,6 +176,24 @@ void LiveMapsElementsWidget::createLayout()
 
 //---------------------------------------------------------------------------
 
+bool LiveMapsElementsWidget::_ensureQServerComm()
+{
+    if (_qserverComm != nullptr)
+    {
+        return true;
+    }
+    if (_context == nullptr)
+    {
+        logE << "Cannot initialize QServer connection without a ZeroMQ context\n";
+        return false;
+    }
+
+    _qserverComm = std::make_unique<BlueskyComm>(*_context, _qserver_ip_addr->text());
+    return _qserverComm != nullptr;
+}
+
+//---------------------------------------------------------------------------
+
 void LiveMapsElementsWidget::updateIp()
 {
     
@@ -285,7 +303,22 @@ void LiveMapsElementsWidget::newDataArrived(data_struct::Stream_Block_Ptr<float>
 
 void LiveMapsElementsWidget::image_changed(int start, int end)
 {
-    _mapsElementsWidget->setModel(_maps_h5_models[start-1]);
+    Q_UNUSED(end);
+
+    // RangeWidget uses one-based image numbers. Signals can still arrive after
+    // the backing list has been reset, or be emitted programmatically with zero.
+    // Never turn those stale values into an unchecked vector index.
+    if (start < 1 || static_cast<size_t>(start) > _maps_h5_models.size())
+    {
+        logW << "Ignoring invalid live image index " << start << "\n";
+        return;
+    }
+
+    const std::shared_ptr<MapsH5Model>& model = _maps_h5_models[static_cast<size_t>(start - 1)];
+    if (model != nullptr)
+    {
+        _mapsElementsWidget->setModel(model);
+    }
 }
 
 //---------------------------------------------------------------------------
@@ -293,9 +326,10 @@ void LiveMapsElementsWidget::image_changed(int start, int end)
 void LiveMapsElementsWidget::updateScansAvailable()
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->get_avail_scans(_avail_scans, msg))
     {
@@ -313,9 +347,10 @@ void LiveMapsElementsWidget::updateScansAvailable()
 void LiveMapsElementsWidget::getQueuedScans()
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->get_scan_history(msg, _finished_scans))
     {
@@ -416,15 +451,21 @@ void LiveMapsElementsWidget::saveHistory()
         else if (fileName.endsWith(".csv")) 
         */
         {
-            if (false == _qserverComm->get_scan_history(msg, _finished_scans, false))
+            if (false == _ensureQServerComm())
+            {
+                logW << "Cannot save QServer history: connection is unavailable\n";
+            }
+            else if (false == _qserverComm->get_scan_history(msg, _finished_scans, false))
             {
                 //QMessageBox::warning(nullptr, "Export History", "Failed to get scan history from QServer");
                 _scan_queue_widget->newDataArrived( msg );
             }
             if(_finished_scans.size() > 0)
             {
-                std::map<QString, QString> uuid_link_map;
-                _scan_queue_widget->ScanQueueWidget::get_uuid_links();
+                // The return value used to be discarded into a stray call and
+                // the local left empty, so the filename column in the exported
+                // history CSV was always blank.
+                const std::map<QString, QString>& uuid_link_map = _scan_queue_widget->get_uuid_links();
             
                 if (file.open(QIODevice::WriteOnly | QIODevice::Text))
                 {
@@ -498,6 +539,11 @@ void LiveMapsElementsWidget::clearHistory()
     incHistoryLocation();
 
     QString msg;
+    if (false == _ensureQServerComm())
+    {
+        QMessageBox::warning(nullptr, "Export History", "QServer connection is unavailable.");
+        return;
+    }
     if (false == _qserverComm->clear_history(msg))
     {
         QMessageBox::warning(nullptr, "Export History", "Failed to clear scan history from QServer");
@@ -512,9 +558,10 @@ void LiveMapsElementsWidget::clearHistory()
 void LiveMapsElementsWidget::callOpenEnv()
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->open_env(msg))
     {
@@ -543,9 +590,10 @@ void LiveMapsElementsWidget::callCloseEnv()
     if (ret == QMessageBox::Yes)
     {
         QString msg;
-        if(_qserverComm == nullptr)
+        if (false == _ensureQServerComm())
         {
-            updateIp();
+            _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+            return;
         }
         if (false == _qserverComm->close_env(msg))
         {
@@ -565,9 +613,10 @@ void LiveMapsElementsWidget::callCloseEnv()
 void LiveMapsElementsWidget::callStartQueue()
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->start_queue(msg))
     {
@@ -586,9 +635,10 @@ void LiveMapsElementsWidget::callStartQueue()
 void LiveMapsElementsWidget::callStopQueue()
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->stop_queue(msg))
     {
@@ -607,9 +657,10 @@ void LiveMapsElementsWidget::callStopQueue()
 void LiveMapsElementsWidget::callQueueScan(BlueskyPlan& plan)
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->queue_plan(msg, plan))
     {
@@ -629,9 +680,10 @@ void LiveMapsElementsWidget::callQueueScan(BlueskyPlan& plan)
 void LiveMapsElementsWidget::callQueueScanRegion(BlueskyPlan& plan, gstar::ScanRegionGraphicsItem* item)
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->queue_plan(msg, plan))
     {
@@ -651,9 +703,10 @@ void LiveMapsElementsWidget::callQueueScanRegion(BlueskyPlan& plan, gstar::ScanR
 void LiveMapsElementsWidget::callUpdateScanRegion(BlueskyPlan& plan, gstar::ScanRegionGraphicsItem* item)
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->update_plan(msg, plan))
     {
@@ -674,9 +727,10 @@ void LiveMapsElementsWidget::callUpdateScanRegion(BlueskyPlan& plan, gstar::Scan
 void LiveMapsElementsWidget::callMoveScanRow(int srcRow, int destRow)
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->movePlan(msg, srcRow, destRow))
     {
@@ -716,9 +770,10 @@ void LiveMapsElementsWidget::callRemoveRow(int row)
 {
     QString msg;
     BlueskyPlan out_plan;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->removePlan(msg, row, out_plan))
     {
@@ -738,9 +793,10 @@ void LiveMapsElementsWidget::callRemoveRow(int row)
 void LiveMapsElementsWidget::callUpdatePlan(BlueskyPlan& plan)
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->update_plan(msg, plan))
     {
@@ -760,9 +816,10 @@ void LiveMapsElementsWidget::callUpdatePlan(BlueskyPlan& plan)
 void LiveMapsElementsWidget::callRemoveScan(BlueskyPlan plan)
 {
     QString msg;
-    if(_qserverComm == nullptr)
+    if (false == _ensureQServerComm())
     {
-        updateIp();
+        _scan_queue_widget->newDataArrived("QServer connection is unavailable.");
+        return;
     }
     if (false == _qserverComm->removePlan(msg, plan.uuid))
     {

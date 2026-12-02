@@ -181,6 +181,10 @@ void ScanQueueWidget::scanContextMenu(const QPoint& pos)
     if (_scan_queue_table_view->selectionModel()->hasSelection())
     {   
         QModelIndexList selected = _scan_queue_table_view->selectionModel()->selectedRows();
+        if (selected.isEmpty() || false == selected.first().isValid())
+        {
+            return;
+        }
         QModelIndex idx = selected.first();
         Qt::ItemFlags first_flags = _scan_queue_table_model->flags(idx);
         if(selected.size() == 1)
@@ -218,7 +222,11 @@ void ScanQueueWidget::on_move_scan_up()
             for (int i = selectedIndexes.count() - 1; i >= 0; i--)
             {
                 QModelIndex index = selectedIndexes[i];
-                emit onMoveScanUp(index.row() - _scan_queue_table_model->get_finished_idx());
+                const int queue_row = index.row() - _scan_queue_table_model->get_finished_idx();
+                if (index.isValid() && queue_row > 0)
+                {
+                    emit onMoveScanUp(queue_row);
+                }
             }
         }
     }
@@ -236,7 +244,11 @@ void ScanQueueWidget::on_move_scan_down()
             for (int i = selectedIndexes.count() - 1; i >= 0; i--)
             {
                 QModelIndex index = selectedIndexes[i];
-                emit onMoveScanDown(index.row() - _scan_queue_table_model->get_finished_idx());
+                const int queue_row = index.row() - _scan_queue_table_model->get_finished_idx();
+                if (index.isValid() && queue_row >= 0)
+                {
+                    emit onMoveScanDown(queue_row);
+                }
             }
         }
     }
@@ -248,8 +260,6 @@ void ScanQueueWidget::on_remove_scan()
 {
     if (_scan_queue_table_view->selectionModel()->hasSelection())
     {  
-        QModelIndexList selectedIndexes = _scan_queue_table_view->selectionModel()->selectedRows();
-
         //display message box
         QMessageBox msgBox;
         msgBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
@@ -258,10 +268,33 @@ void ScanQueueWidget::on_remove_scan()
         int ret = msgBox.exec();
         if (ret == QMessageBox::Yes)
         {
-            for (int i = selectedIndexes.count() - 1; i >= 0; i--)
+            // The queue can be reset by a network update while the modal message
+            // box is open. Re-read the selection rather than using stale indexes.
+            QModelIndexList selectedIndexes = _scan_queue_table_view->selectionModel()->selectedRows();
+
+            // Resolve every queue position up front. Each onRemoveScan() is a
+            // direct call that ends in getQueuedScans() -> setAllData(), which
+            // resets the model and can change get_finished_idx(); re-reading the
+            // offset on later iterations would then delete unselected scans.
+            // Removing from the highest position down keeps the lower positions
+            // valid, since QServer's queue_item_remove does not shift them.
+            std::vector<int> queue_rows;
+            const int finished_idx = _scan_queue_table_model->get_finished_idx();
+            for (int i = 0; i < selectedIndexes.count(); i++)
             {
-                QModelIndex index = selectedIndexes[i];
-                emit onRemoveScan(index.row() - _scan_queue_table_model->get_finished_idx());
+                const QModelIndex& index = selectedIndexes[i];
+                const int queue_row = index.row() - finished_idx;
+                if (index.isValid()
+                    && queue_row >= 0
+                    && (_scan_queue_table_model->flags(index) & Qt::ItemIsEditable))
+                {
+                    queue_rows.push_back(queue_row);
+                }
+            }
+            std::sort(queue_rows.begin(), queue_rows.end(), std::greater<int>());
+            for (int queue_row : queue_rows)
+            {
+                emit onRemoveScan(queue_row);
             }
         }
         
@@ -281,10 +314,13 @@ void ScanQueueWidget::on_duplicate_scan()
             for (int i = selectedIndexes.count() - 1; i >= 0; i--)
             {
                 QModelIndex index = selectedIndexes[i];
-                BlueskyPlan dplan = _scan_queue_table_model->item(index.row());
-                dplan.uuid = "";
-                dplan.filename = "";
-                emit onAddScan(dplan);
+                BlueskyPlan dplan;
+                if (index.isValid() && _scan_queue_table_model->item(index.row(), dplan))
+                {
+                    dplan.uuid = "";
+                    dplan.filename = "";
+                    emit onAddScan(dplan);
+                }
             }
         }
     }

@@ -29,6 +29,8 @@
 #include <QDoubleSpinBox>
 #include <QGroupBox>
 #include <QTabBar>
+#include <QThread>
+#include <atomic>
 #include "mvc/ComboBoxDelegate.h"
 #include "mvc/FitParamsTableModel.h"
 #include "mvc/SpectraWidget.h"
@@ -90,6 +92,10 @@ signals:
 
     void processed_list_update();
 
+    // Emitted from the fitting thread; delivered to onStatusUpdate() as a
+    // queued event so the progress bar is only ever touched on the GUI thread.
+    void statusUpdate(qulonglong cur_itr, qulonglong total_itr);
+
 public slots:
     void runProcessing();
 
@@ -98,8 +104,19 @@ public slots:
     void onCancel();
 
     void onUpdateSelected();
-   
+
+private slots:
+
+    /** Progress from the fitting thread, on the GUI thread. */
+    void onStatusUpdate(qulonglong cur_itr, qulonglong total_itr);
+
+    /** Runs on the GUI thread when the fitting thread exits. */
+    void onFitFinished();
+
 protected:
+
+   /** Everything after the fit: reads _new_out_fit_params, updates widgets. */
+   void _applyFitResults();
 
    /**
     * @brief Create layout
@@ -162,9 +179,21 @@ protected:
 
    bool _accepted;
 
-   bool _canceled;
+   // Written by onCancel() on the GUI thread, read by status_callback() on the
+   // fitting thread.
+   std::atomic<bool> _canceled;
 
    bool _running;
+
+   // The fitting thread, null when no fit is in flight. Owned here; deleted via
+   // deleteLater() from onFitFinished(), and waited for in the destructor.
+   QThread* _worker = nullptr;
+
+   // Set on the fitting thread, read on the GUI thread in onFitFinished()
+   // after the thread has finished, so no synchronization is needed.
+   bool _fit_failed = false;
+
+   std::string _detailed_outcome;
 
    data_struct::Spectra<double> _int_spec;
 

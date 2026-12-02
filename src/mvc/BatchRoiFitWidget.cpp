@@ -324,6 +324,10 @@ void BatchRoiFitWidget::runProcessing()
 
         try
         {
+            // Held for the whole batch: the XRF-Maps calls below do their own
+            // HDF5 IO and cannot take the lock themselves. The guard makes GUI
+            // thread entry points decline instead of freezing behind it.
+            hdf5::Long_Job_Guard hdf5_long_job;
             hdf5::Lock hdf5_lock(hdf5::mutex());
             if (io::file::init_analysis_job_detectors(analysis_job))
             {

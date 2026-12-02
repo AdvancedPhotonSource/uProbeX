@@ -38,6 +38,15 @@ public:
             {
                 std::string conn_str = "tcp://"+str_ip.toStdString()+":60615";
                 _zmq_comm_socket = std::make_unique<zmq::socket_t>(context, ZMQ_REQ);
+                // Every call on this socket is a blocking round trip made from the
+                // GUI thread. A REQ connect() to a dead peer succeeds immediately
+                // and send() only queues, so without these timeouts an unreachable
+                // or hung QServer freezes the whole application in recv() with no
+                // way out but force-quit. _send_and_receive() already resets the
+                // socket when an exchange fails, so a timeout degrades cleanly.
+                _zmq_comm_socket->set(zmq::sockopt::rcvtimeo, 5000);
+                _zmq_comm_socket->set(zmq::sockopt::sndtimeo, 5000);
+                _zmq_comm_socket->set(zmq::sockopt::linger, 0);
                 _zmq_comm_socket->connect(conn_str);
             }
             catch (const zmq::error_t& error)
@@ -557,9 +566,14 @@ logI<<QString::fromUtf8(msg_arr).toStdString()<<"\n";
         {
             return ret;
         }
+        // Like get_queued_scans() and get_scan_history(), start from empty. The
+        // caller passes a long lived member, and the parse below push_back()s
+        // onto plans[name].parameters, so without this every Update press
+        // appends another copy of every parameter to every plan.
+        plans.clear();
         std::map<QString, QString> params;
         params["user_group"] = "primary";
-        QByteArray msg_arr = gen_send_mesg("plans_allowed", &params); 
+        QByteArray msg_arr = gen_send_mesg("plans_allowed", &params);
         zmq::message_t zmsg(msg_arr.data(), msg_arr.length());
         if (false == _send_and_receive(zmsg, message, msg))
         {

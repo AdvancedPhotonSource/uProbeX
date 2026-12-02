@@ -89,6 +89,12 @@ bool RAW_Model::load(QString filename)
 		}
 		else if (filename.endsWith(".h5") || filename.endsWith(".hdf5") || filename.endsWith(".emd") )
 		{
+			// Do not block the GUI thread behind a running per pixel / batch fit.
+			if (hdf5::busy_for_gui_thread())
+			{
+				logW << "HDF5 is busy with a running fit, can not load " << filename.toStdString() << "\n";
+				return false;
+			}
 			hdf5::Lock hdf5_lock(hdf5::mutex());
 
 			if (_path.isEmpty())

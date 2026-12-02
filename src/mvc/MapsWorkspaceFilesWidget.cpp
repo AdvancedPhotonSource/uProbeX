@@ -59,7 +59,11 @@ void MapsWorkspaceFilesWidget::createLayout()
 
     _h5_tab_widget->addCustomContext(STR_PROCESS_ANALYZED);
     _h5_tab_widget->addCustomContext(STR_BATCH_ROI);
-    _h5_tab_widget->addCustomButtonRow(STR_PROCESS_ANALYZED, STR_BATCH_ROI);    
+    _h5_tab_widget->addCustomContext(STR_ELEMENT_STATS);
+    _h5_tab_widget->addCustomButtonRow(STR_PROCESS_ANALYZED, STR_BATCH_ROI);
+    // Analyzed data only: the statistics are computed from the element maps in
+    // img.dat, so the raw and light microscope tabs have nothing to offer here.
+    _h5_tab_widget->addCustomButtonRow(STR_ELEMENT_STATS);
     // TODO: need to implement
     //_h5_tab_widget->addCustomContext(STR_H5_EXPORT, "Export Images"); 
 
@@ -134,6 +138,9 @@ void MapsWorkspaceFilesWidget::setModel(MapsWorkspaceModel *model)
         disconnect(_model, &MapsWorkspaceModel::doneLoadingMDA, this, &MapsWorkspaceFilesWidget::updatedMDA);
         disconnect(_model, &MapsWorkspaceModel::doneLoadingVLM, this, &MapsWorkspaceFilesWidget::updatedVLM);
         disconnect(_model, &MapsWorkspaceModel::doneLoadingImgDat, this, &MapsWorkspaceFilesWidget::updatedHDF);
+        // doneLoadingROIS was connected below but never dropped here, so the old
+        // model could still drive updateROIS() after the swap.
+        disconnect(_model, &MapsWorkspaceModel::doneLoadingROIS, this, &MapsWorkspaceFilesWidget::updateROIS);
         disconnect(_model, &MapsWorkspaceModel::doneUnloading, this, &MapsWorkspaceFilesWidget::clearLists);
         //disconnect(_model, &MapsWorkspaceModel::newFitParamsFileLoaded, this, &MapsWorkspaceFilesWidget::loadedFitParams);
 	}
@@ -201,6 +208,11 @@ void MapsWorkspaceFilesWidget::updatedHDF()
 
 void MapsWorkspaceFilesWidget::updateROIS()
 {
+    // setModel(nullptr) detaches this widget before the model is destroyed.
+    if (_model == nullptr)
+    {
+        return;
+    }
     _h5_tab_widget->set_roi_num_list(_model->get_roi_num_list());
     _mda_tab_widget->set_roi_num_list(_model->get_roi_num_list());
 }
@@ -637,6 +649,10 @@ void MapsWorkspaceFilesWidget::onCustomContext(const QString& context_label, con
     {
         onBatchRoiList(file_list);
     }
+    else if (context_label == STR_ELEMENT_STATS)
+    {
+        onElementStatistics(file_list);
+    }
     else if (context_label == STR_H5_EXPORT)
     {
         //onExportImages(file_list);
@@ -663,6 +679,10 @@ void MapsWorkspaceFilesWidget::onCustomButton(const QString& context_label, cons
     {
         onBatchRoiList(file_list);
     }
+    else if (context_label == STR_ELEMENT_STATS)
+    {
+        onElementStatistics(file_list);
+    }
     else if (context_label == STR_GEN_SCAN_AREA)
     {
         onGenScanArea(file_list);
@@ -673,10 +693,12 @@ void MapsWorkspaceFilesWidget::onCustomButton(const QString& context_label, cons
 
 void MapsWorkspaceFilesWidget::onPerPixelProcessList(const QStringList& file_list)
 {
-    if (_model != nullptr)
+    if (_model == nullptr)
     {
-        _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
+        return;
     }
+
+    _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
     onCloseModel(file_list, MODEL_TYPE::MAPS_H5);
     _per_pixel_fit_widget->updateFileList(file_list);
     _per_pixel_fit_widget->show();
@@ -686,10 +708,12 @@ void MapsWorkspaceFilesWidget::onPerPixelProcessList(const QStringList& file_lis
 
 void MapsWorkspaceFilesWidget::onPerPixelProcessListAnalyzed(const QStringList& file_list)
 {
-    if (_model != nullptr)
+    if (_model == nullptr)
     {
-        _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
+        return;
     }
+
+    _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
     onCloseModel(file_list, MODEL_TYPE::MAPS_H5);
     QStringList nfile_list = file_list;
     // for each files replace .mda.h5[0-n] to .mda and remove duplicates
@@ -724,6 +748,11 @@ void MapsWorkspaceFilesWidget::onPerPixelProcessListAnalyzed(const QStringList& 
 
 void MapsWorkspaceFilesWidget::onBatchRoiList(const QStringList& file_list)
 {
+    if (_model == nullptr)
+    {
+        return;
+    }
+
     std::map<QString, std::string> map_set;
     std::unordered_map<QString, QFileInfo> roi_map;
     for (auto& itr : file_list)
@@ -761,18 +790,42 @@ void MapsWorkspaceFilesWidget::onBatchRoiList(const QStringList& file_list)
     }
     _batch_roi_fit_widget->updateFileList(roi_map);
     _batch_roi_fit_widget->show();
-    
+
+}
+
+//---------------------------------------------------------------------------
+
+void MapsWorkspaceFilesWidget::onElementStatistics(const QStringList& file_list)
+{
+    if (_model == nullptr)
+    {
+        return;
+    }
+
+    if (_element_statistics_widget == nullptr)
+    {
+        _element_statistics_widget = std::make_unique<ElementStatisticsWidget>();
+    }
+
+    // setDir() before updateFileList(): changing workspace clears the loaded
+    // rows, which would otherwise wipe the dataset list just set.
+    _element_statistics_widget->setDir(_model->get_directory_name().toStdString());
+    _element_statistics_widget->updateFileList(file_list);
+    _element_statistics_widget->show();
+    _element_statistics_widget->raise();
 }
 
 //---------------------------------------------------------------------------
 
 void MapsWorkspaceFilesWidget::onGenScanArea(const QStringList& file_list)
 {
-    if(_model!= nullptr)
+    if (_model == nullptr)
     {
-        _gen_scan_vlm_widget.setDir(_model->get_directory_name());
-        _gen_scan_vlm_widget.updateFileList(_model->get_hdf5_file_list());
+        return;
     }
+
+    _gen_scan_vlm_widget.setDir(_model->get_directory_name());
+    _gen_scan_vlm_widget.updateFileList(_model->get_hdf5_file_list());
     _gen_scan_vlm_widget.show();
 }
 

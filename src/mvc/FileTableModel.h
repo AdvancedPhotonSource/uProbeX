@@ -122,7 +122,13 @@ public:
     //---------------------------------------------------------------------------
     void clear()
     {
+        // Dropping every row is a structural change. Without the reset the
+        // attached view and its selection model keep indexes - including
+        // persistent ones carrying a RowData* in internalPointer() - for rows
+        // that no longer exist, and act on them on the next repaint.
+        beginResetModel();
         _data.clear();
+        endResetModel();
     }
     //---------------------------------------------------------------------------
     const RowData& item(int row)
@@ -252,9 +258,11 @@ public:
                 emit dataChanged(index, index);
                 break;
             }
-            break;
+            // The break that used to be here exited the for loop after the
+            // first row, and i++ sat outside it, so "update all" only ever
+            // repainted row 0's status icon.
+            i++;
         }
-        i++;
     }
     
     //---------------------------------------------------------------------------

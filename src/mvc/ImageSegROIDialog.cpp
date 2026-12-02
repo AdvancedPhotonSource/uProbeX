@@ -697,6 +697,10 @@ void ImageSegRoiDialog::onPlot()
 		{
 			std::vector<std::pair<int, int>> pixel_list;
 			itr->to_roi_vec(pixel_list);
+			if (pixel_list.empty())
+			{
+				continue;
+			}
 			data_struct::Spectra<double> int_spectra;
 			std::unordered_map<std::string, double> scaler_sum_map;
 			hdf5::Lock hdf5_lock(hdf5::mutex());
@@ -745,7 +749,7 @@ void ImageSegRoiDialog::onPlot()
 					ArrayDr roi_fitted_int_spec(int_spectra.size());
 					roi_fitted_int_spec.setZero();
 					_model_custom_spectra(f_itr.toStdString(), roi.pixel_list, &roi_fitted_int_spec);
-					if(roi_fitted_int_spec.maxCoeff() > 0)
+					if(roi_fitted_int_spec.size() > 0 && roi_fitted_int_spec.maxCoeff() > 0)
 					{
 						QString fitted_name = QString(roi.name.c_str())+"_"+f_itr;
 						_spectra_widget->append_spectra(fitted_name, &roi_fitted_int_spec, &ev, &color);
@@ -756,12 +760,10 @@ void ImageSegRoiDialog::onPlot()
 					}
 					i++;
 					_pb_rois->setValue(i);
-					QCoreApplication::processEvents();
 				}
 			}
 		}
 		_pb_rois->setValue(rois.size()*2);
-		QCoreApplication::processEvents();
 	}
 }
 
@@ -1197,7 +1199,9 @@ void ImageSegRoiDialog::_model_custom_spectra(const std::string& analysis_name, 
                         }
                     }
                     
-                    if(itr.second.rows() > p_itr.second && itr.second.cols() > p_itr.first)
+                    if(p_itr.first >= 0 && p_itr.second >= 0
+                        && itr.second.rows() > p_itr.second && itr.second.cols() > p_itr.first
+                        && elt_map->rows() > p_itr.second && elt_map->cols() > p_itr.first)
                     {
                         double value = static_cast<double>(itr.second(p_itr.second, p_itr.first));
                         if(value > 0.0)
@@ -1282,10 +1286,8 @@ void ImageSegRoiDialog::_model_custom_spectra(const std::string& analysis_name, 
                 }
 				i++;
 				_pb_pixels->setValue(i);
-				QCoreApplication::processEvents();
             }
 			_pb_pixels->setValue(pixel_list.size());
-			QCoreApplication::processEvents();
         }
     }
 }

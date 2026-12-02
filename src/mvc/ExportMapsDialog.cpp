@@ -97,7 +97,6 @@ void ExportMapsDialog::setRunEnabled(bool val)
 {
     _processing_grp->setEnabled(val);
     _btn_run->setEnabled(val); 
-    QCoreApplication::processEvents();
 }
 
 //---------------------------------------------------------------------------
@@ -164,8 +163,6 @@ void ExportMapsDialog::status_callback(size_t cur_block, size_t total_blocks)
     }
 
     _progressBarFiles->setValue(cur_block);
-    
-    QCoreApplication::processEvents();
 }
 
 //---------------------------------------------------------------------------
