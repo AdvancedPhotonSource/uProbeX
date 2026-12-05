@@ -170,6 +170,11 @@ symbol takes the per-element path above, anything else is parsed as a stoichiome
 | detector chip | `detector_element->name`, `"Si"` or `"Ge"` | `Henke_Compound_Density_Map` |
 | air path | `"N:78.08,O:20.95,Ar:0.93"` | 1.2047e-3, hardcoded |
 
+A compound formula is a comma-separated list of `<symbol>[:<amount>]` terms with the amount
+defaulting to 1, so `"Si,O:2"` and `"Si:1,O:2"` are the same quartz. `calc_compound_beta` weights
+both the molecular weight and the summed f2 by those amounts, which makes β invariant to scaling
+the whole formula — `"H:2,O"` and `"H:4,O:2"` give the same answer.
+
 Every one of these is evaluated at the *fluorescence line* energy (`ka1`, `la1` or `ma1` from
 `xrf_library.csv`, in eV) except the self-absorption term, which uses the incident energy. When a
 line energy is zero — an element with no tabulated line — the window and dead-layer terms are
@@ -189,8 +194,12 @@ M:  s = (J_M5 − 1) / J_M5 / (J_M1·J_M2·J_M3·J_M4)
 β for the self-absorption term is evaluated at `incident_energy + 0.1` keV rather than at the
 edge itself, deliberately stepping off the discontinuity so the lookup does not land on an edge.
 
-The thickness used is the thickness of 1 µg/cm² of the pure element, `1 / (ρ × 10) × 1000` nm,
-which is what makes the resulting number a sensitivity *per µg/cm²*.
+The thickness used is a fixed areal density of the pure element, `1 / (ρ × 10) × 1000` nm, which
+is what makes the result a sensitivity *per unit areal density*. Note the comment above it claims
+1 µg/cm², but `ρ × t` works out to 10 µg/cm² for every element — the conversion is off by 10×.
+Harmless in practice: at these thicknesses the exponent is ~1e-3, so `absorption` is linear in
+`t` to better than 0.1 % and the factor of 10 is absorbed almost exactly into the fitted `p`
+(see "Things worth knowing").
 
 ## 4. Fit a single scale factor
 
@@ -273,19 +282,29 @@ contain are quantified entirely by the modeled shape, anchored by a single scale
 standard that brackets the Z range you care about is worth much more than a standard with many
 elements clustered together.
 
-**The compound β path does not weight f2 by stoichiometry.** `calc_compound_beta`
-(`src/data_struct/element_info.cpp:469`, still marked `TODO: finish this function`) accumulates
-the molecular weight using the per-element amounts but sums f2 without them:
+**The air term is strongly Z-dependent, so it does not cancel in `p`.** Air attenuation climbs
+steeply toward low energies. With the 1 mm `AIRPATH` configured in
+`reference/override_parameters/8bmb-maps_fit_parameters_override.txt`, the modeled air
+transmission is 0.910 at Si Kα, 0.987 at Ca Kα, 0.997 at Fe Kα and 0.9994 at Pb Lα. Most
+systematics in this model are a common multiplier across elements and get absorbed into the
+fitted `p`; this one is not, so it tilts the *shape* of the calibration curve. Datasets processed
+with a non-zero `AIRPATH` before `calc_compound_beta` was corrected to weight f2 by stoichiometry
+will shift, by roughly 9 % at Si Kα down to under 0.2 % at Fe Kα and above. Setups that leave
+`AIRPATH` unset are unaffected — `transmission_through_air` is then fixed at 1.
 
-```cpp
-atwt += (amt * weight);                // amount applied
-f2   += element_info->get_f2(energy);  // amount NOT applied
-```
+**The self-absorption thickness is 10 µg/cm², not the 1 µg/cm² its comment claims.**
+`1.0 / (density * 10.0) * 1000.0` nm gives `ρ × t` = 10 µg/cm² for every element; 1 µg/cm² would
+be `10.0 / density` nm. Because the exponent `4πtsβ/λ` peaks at about 1.5e-3 across Z = 1 … 92 at
+12 keV, `absorption` is linear in `t` to within 0.08 %, so the error is a near-constant factor of
+10 that the fitted `p` swallows: scaling `t` by 10 changes `absorption` by 9.9932 … 9.99999
+depending on Z, a spread of 0.07 %. Quantified results are therefore unaffected to well under a
+tenth of a percent — but the stored `p` values are 10× off from what the comment implies, so
+don't read them as absolute instrument constants.
 
-For air that means β uses the correct mean molecular weight but `f2_N + f2_O + f2_Ar` in place of
-`0.7808·f2_N + 0.2095·f2_O + 0.0093·f2_Ar`, so the air term absorbs too much. It only affects
-setups that configure a non-zero `airpath`, and like any other fixed systematic it is largely
-absorbed into the fitted `p` when the standard and the unknown share a geometry.
+**`absorption()` partitions the absorbed fraction approximately.** It computes
+`1 − exp(−s·µ·t)`, whereas the strictly correct share going into one subshell is
+`s·(1 − exp(−µ·t))`. The two agree in the thin limit, which is where this model always sits
+(`µt ~ 1e-3`), so the difference is below 0.1 %.
 
 **henke.xdr stops at Z = 92, the calibration curve is 100 wide.** The element singleton
 pre-generates Z = 1 … 99, but only 1 … 92 get f1/f2 from the file. For Z = 93 … 99 the f2 vector
