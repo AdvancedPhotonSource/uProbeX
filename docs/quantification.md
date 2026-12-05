@@ -15,10 +15,18 @@ scale factor that reconciles them.
 
 Entry point: `perform_quantification()` in `src/core/process_whole.cpp`.
 
+Atomic data comes from two reference files, loaded once at startup by `load_element_info`
+(`src/io/file/hl_file_io.h:473`):
+
+| File | Provides | Used for |
+| --- | --- | --- |
+| `reference/henke.xdr` | f1 / f2 atomic scattering factors, Z = 1 … 92 | β, which drives every absorption and transmission term |
+| `reference/xrf_library.csv` | line energies, fluorescence yields, binding energies, jump factors, density, atomic mass | everything else |
+
 ```mermaid
 flowchart LR
     A1["Standard<br/>known µg/cm² per element<br/>+ ion chamber readings"] -->|fit cps| A2["Measured sensitivity<br/>e_cal_ratio<br/>a few elements only"]
-    B1["Beamline + detector<br/>energy, Be window,<br/>dead layer, chip, airpath"] -->|henke| B2["Modeled sensitivity<br/>six physics factors × p<br/>all Z, all shells"]
+    B1["Beamline + detector<br/>energy, Be window,<br/>dead layer, chip, airpath"] -->|"henke.xdr f2 → β"| B2["Modeled sensitivity<br/>six physics factors × p<br/>all Z, all shells"]
     A2 --> OPT["Fit one scalar p<br/>minimize Σ (1 − meas/model)²<br/>nlopt Nelder–Mead"]
     B2 --> OPT
     OPT -->|p| CURVE["Calibration curve<br/>Z = 1 … 100, per shell"]
@@ -82,11 +90,90 @@ transmission(t, β, λ)    = |exp(−4π · t · β / λ)|
 absorption(t, β, λ, s)   = 1 − |exp(−4π · t · s · β / λ)|
 ```
 
-β is the imaginary part of the refractive index, log-log interpolated out of the Henke f₂ tables
-by `Element_Info::calc_beta` (`src/data_struct/element_info.cpp:275`). λ is `1239.852 / E(eV)` in
-nm, so every thickness must also be in nm — which is why `update_from_fit_parameters`
+β is the imaginary part of the refractive index — see below. λ is `1239.852 / E(eV)` in nm, so
+every thickness must also be in nm, which is why `update_from_fit_parameters`
 (`src/data_struct/detector.cpp:379`) multiplies the Be window, dead layer, chip thickness and
 airpath from `maps_fit_parameters_override.txt` by 1000 as it parses them from µm.
+
+### Where β comes from: the Henke tables
+
+`reference/henke.xdr` is a repacking of the CXRO / LBL optical constants database at
+<https://henke.lbl.gov/optical_constants/>, which tabulates the semi-empirical atomic scattering
+factors of:
+
+> B. L. Henke, E. M. Gullikson, and J. C. Davis, "X-ray interactions: photoabsorption,
+> scattering, transmission, and reflection at E = 50–30000 eV, Z = 1–92",
+> *Atomic Data and Nuclear Data Tables* **54** (2), 181–342 (July 1993).
+
+`MDA_IO::load_henke_from_xdr` (`src/io/file/mda_io.cpp:2068`) reads it as portable big-endian XDR:
+
+```
+int32       num_elements       = 92        H … U
+int32       num_energies       = 501
+float[501]                                 shared energy grid, 10 eV … 30 keV, log-spaced
+  for Z = 1 … 92:
+    float[501]                             f1  (real part, anomalous dispersion)
+    float[501]                             f2  (imaginary part, photoabsorption)
+int32       num_extra_energies = 17
+  for Z = 1 … 92:
+    int32                                  count of populated extra points
+    float[17]                              extra energies
+    float[17]                              extra f1
+    float[17]                              extra f2
+```
+
+One energy grid is shared by every element (`Element_Info_Map::_energies`); each element holds
+only its own f1/f2 pair. Both stay `float` rather than `T_real` because that is the on-disk type.
+
+### From f2 to β
+
+Only **f2** is used. `Element_Info::calc_beta` (`src/data_struct/element_info.cpp:275`) turns it
+into the imaginary part of the refractive index:
+
+```
+molecules_per_cc = density × N_A / atomic_weight
+λ[Å]             = 12398.52 / E[eV]
+β                = r_e × (λ[Å]² × 1e-16) × molecules_per_cc × f2 / (2π)
+```
+
+with `r_e = 2.817938070e-13` cm, `N_A = 6.02204531e23` (`src/core/defines.h:119`). The `1e-16`
+converts λ² from Å² to cm², so β comes out dimensionless and `4πtβ/λ` in the transmission formula
+is a pure number as long as t and λ share units.
+
+f2 is interpolated **log-log** — linear in `ln(E)` against `ln(f2)`:
+
+```cpp
+fraction = (log(energy) - ln_lower_energy) / (ln_higher_energy - ln_lower_energy);
+f2_array = exp( ln_f2_lower + fraction * (ln_f2_higher - ln_f2_lower) );
+```
+
+That is the right interpolation for photoabsorption, which is close to a power law in E between
+edges. It also means the interpolation cannot represent an edge that falls between two grid
+points — one reason `init_element_quant` evaluates the self-absorption β at
+`incident_energy + 0.1` keV instead of at the edge.
+
+**f1 is loaded, stored, exposed to the Python bindings, and never used by the C++ pipeline.** The
+dispersive half of the refractive index (`delta`) is commented out in `calc_beta`. The same holds
+for the 17 extra-energy points: read, exposed, unused.
+
+### Which β each term uses
+
+`Element_Info_Map::calc_beta(name, density, energy)` dispatches on the name — a real element
+symbol takes the per-element path above, anything else is parsed as a stoichiometric formula by
+`calc_compound_beta`. Of the five terms, only the air path takes the compound route.
+
+| Term | β computed for | Density source |
+| --- | --- | --- |
+| self-absorption | the element itself, at `E₀ + 0.1` keV | `element->density`, from `xrf_library.csv` |
+| Be window | `"Be"` at the line energy | 1.848, hardcoded |
+| dead layer | `"Ge"` at the line energy | 5.323, hardcoded |
+| detector chip | `detector_element->name`, `"Si"` or `"Ge"` | `Henke_Compound_Density_Map` |
+| air path | `"N:78.08,O:20.95,Ar:0.93"` | 1.2047e-3, hardcoded |
+
+Every one of these is evaluated at the *fluorescence line* energy (`ka1`, `la1` or `ma1` from
+`xrf_library.csv`, in eV) except the self-absorption term, which uses the incident energy. When a
+line energy is zero — an element with no tabulated line — the window and dead-layer terms are
+skipped and left at 0.
 
 ### Shell factor
 
@@ -185,6 +272,26 @@ incorrect", but nothing stops. Check the log before believing absolute concentra
 contain are quantified entirely by the modeled shape, anchored by a single scale factor. A
 standard that brackets the Z range you care about is worth much more than a standard with many
 elements clustered together.
+
+**The compound β path does not weight f2 by stoichiometry.** `calc_compound_beta`
+(`src/data_struct/element_info.cpp:469`, still marked `TODO: finish this function`) accumulates
+the molecular weight using the per-element amounts but sums f2 without them:
+
+```cpp
+atwt += (amt * weight);                // amount applied
+f2   += element_info->get_f2(energy);  // amount NOT applied
+```
+
+For air that means β uses the correct mean molecular weight but `f2_N + f2_O + f2_Ar` in place of
+`0.7808·f2_N + 0.2095·f2_O + 0.0093·f2_Ar`, so the air term absorbs too much. It only affects
+setups that configure a non-zero `airpath`, and like any other fixed systematic it is largely
+absorbed into the fitted `p` when the standard and the unknown share a geometry.
+
+**henke.xdr stops at Z = 92, the calibration curve is 100 wide.** The element singleton
+pre-generates Z = 1 … 99, but only 1 … 92 get f1/f2 from the file. For Z = 93 … 99 the f2 vector
+is empty, `calc_beta` logs `f2_atomic_scattering_imaginary size is 0` and returns 0, absorption
+evaluates to 0, and the curve value is 0. Nothing crashes; just don't read those slots as
+meaningful.
 
 **K and L/M yields are different quantities.** K uses the shell fluorescence yield `yieldD["k"]`;
 L and M use absolute line yields `xrf_abs_yield["la1"]` and `["ma1"]`. The inconsistency is
