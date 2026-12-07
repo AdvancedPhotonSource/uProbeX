@@ -145,22 +145,64 @@ if (libxrf_io_FOUND)
   message("Found libxrf_io")
 endif()
 
-# On Windows/MSVC the SIMD arch (/arch:AVX, /arch:AVX2, ...) must match what
-# XRF-Maps was built with, otherwise code that crosses the library boundary can
-# crash on machines that lack the wider instruction set. Rather than requiring
-# the AVX/AVX2 options to be set a second time here, read the values XRF-Maps was
+# Several build options have to agree with the way XRF-Maps itself was compiled, so
+# rather than requiring them to be set a second time here, read the values XRF-Maps was
 # actually configured with from its build-tree CMakeCache.txt. XRF_Maps_DIR is the
 # directory containing the exported XRF_MapsConfig.cmake, i.e. the XRF-Maps build dir.
-IF(MSVC AND XRF_Maps_DIR AND EXISTS "${XRF_Maps_DIR}/CMakeCache.txt")
+IF(XRF_Maps_DIR AND EXISTS "${XRF_Maps_DIR}/CMakeCache.txt")
   file(STRINGS "${XRF_Maps_DIR}/CMakeCache.txt" _xrf_cache_lines)
-  foreach(_simd AVX512 AVX2 AVX SSE2)
+
+  # On Windows/MSVC the SIMD arch (/arch:AVX, /arch:AVX2, ...) must match what XRF-Maps
+  # was built with, otherwise code that crosses the library boundary can crash on
+  # machines that lack the wider instruction set.
+  IF(MSVC)
+    foreach(_simd AVX512 AVX2 AVX SSE2)
+      foreach(_line ${_xrf_cache_lines})
+        IF("${_line}" MATCHES "^${_simd}:BOOL=(ON|TRUE|1)$")
+          set(${_simd} ON)
+          message(STATUS "Inheriting ${_simd}=ON from XRF-Maps build settings (${XRF_Maps_DIR}/CMakeCache.txt)")
+        ENDIF()
+      endforeach()
+    endforeach()
+  ENDIF()
+
+  # The GPU_NNLS fit routine binds one GPU backend at compile time, selected by
+  # _BUILD_WITH_METAL / _BUILD_WITH_CUDA. XRF-Maps sets those with add_definitions(),
+  # which is directory scoped and so is not carried by the exported config: a consumer
+  # that includes gpu_nnls_fit_routine.h would otherwise get the CPU-fallback view of a
+  # library that was in fact built with a GPU backend. Inherit the option here instead.
+  foreach(_gpu BUILD_WITH_METAL BUILD_WITH_CUDA)
     foreach(_line ${_xrf_cache_lines})
-      IF("${_line}" MATCHES "^${_simd}:BOOL=(ON|TRUE|1)$")
-        set(${_simd} ON)
-        message(STATUS "Inheriting ${_simd}=ON from XRF-Maps build settings (${XRF_Maps_DIR}/CMakeCache.txt)")
+      IF("${_line}" MATCHES "^${_gpu}:BOOL=(ON|TRUE|1)$")
+        set(${_gpu} ON)
+        message(STATUS "Inheriting ${_gpu}=ON from XRF-Maps build settings (${XRF_Maps_DIR}/CMakeCache.txt)")
       ENDIF()
     endforeach()
   endforeach()
+ENDIF()
+
+IF (BUILD_WITH_METAL AND BUILD_WITH_CUDA)
+  message(FATAL_ERROR "BUILD_WITH_METAL and BUILD_WITH_CUDA are mutually exclusive; the GPU_NNLS routine binds one backend at compile time")
+ENDIF()
+
+IF (BUILD_WITH_METAL)
+  IF (NOT APPLE)
+    message(FATAL_ERROR "BUILD_WITH_METAL requires an Apple platform")
+  ENDIF()
+  # libxrf_fit already propagates these frameworks through its interface; finding and
+  # linking them here as well keeps the definition and the libraries it implies
+  # travelling together.
+  find_library(METAL_FRAMEWORK Metal REQUIRED)
+  find_library(FOUNDATION_FRAMEWORK Foundation REQUIRED)
+  add_definitions(-D_BUILD_WITH_METAL)
+ENDIF()
+
+IF (BUILD_WITH_CUDA)
+  # Required rather than merely matching: the exported libxrf_fit interface names the
+  # CUDA::cudart imported target, which does not exist in this project until CUDAToolkit
+  # is found. uProbeX has no .cu sources of its own, so the CUDA language stays off.
+  find_package(CUDAToolkit REQUIRED)
+  add_definitions(-D_BUILD_WITH_CUDA)
 ENDIF()
 
 add_definitions(-D_BUILD_WITH_ZMQ)
@@ -393,4 +435,12 @@ ENDIF()
 
 IF (BUILD_WITH_PYTHON_SUPPORT)
   target_link_libraries (uProbeX PRIVATE pybind11::embed)
+ENDIF()
+
+IF (BUILD_WITH_METAL)
+  target_link_libraries (uProbeX PRIVATE ${METAL_FRAMEWORK} ${FOUNDATION_FRAMEWORK})
+ENDIF()
+
+IF (BUILD_WITH_CUDA)
+  target_link_libraries (uProbeX PRIVATE CUDA::cudart)
 ENDIF()
