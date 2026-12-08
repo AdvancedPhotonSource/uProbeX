@@ -133,6 +133,7 @@ void Preferences::_clear_map()
         {STR_PREF_SAVED_CONTRAST, QVariant()},
         {STR_PRF_ScaleBarVisible, QVariant()},
         {STR_PFR_SHOW_ELEMENT_RATIOS, QVariant()},
+        {STR_PRF_PER_PIXEL_LINE_PROCESSING, QVariant()},
         {STR_SAVE_QSERVER_HISTORY_LOCATION, QVariant()}
     };
 }

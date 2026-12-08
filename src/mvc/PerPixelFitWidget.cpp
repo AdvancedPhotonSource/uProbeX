@@ -5,6 +5,7 @@
 
 #include <mvc/PerPixelFitWidget.h>
 #include <core/process_whole.h>
+#include <core/process_line.h>
 #include <core/Hdf5Mutex.h>
 
 //---------------------------------------------------------------------------
@@ -13,6 +14,7 @@ PerPixelFitWidget::PerPixelFitWidget(QWidget *parent) : QWidget(parent)
 {
 
     _worker = nullptr;
+    _row_mode_incomplete = false;
     createLayout();
 
 }
@@ -96,8 +98,14 @@ void PerPixelFitWidget::runProcessing()
     Callback_Func_Status_Def* status_func = &_optionsWidget->status_callback_func;
     const std::string directory = _directory;
     const bool do_quantification = _optionsWidget->performQuantificationChecked();
+    const bool line_mode = _optionsWidget->lineProcessingChecked();
 
-    _worker = QThread::create([analysis_job, status_func, directory, do_quantification]()
+    _row_mode_incomplete = false;
+    // Safe to capture: the destructor cancels and joins the thread, so this widget
+    // outlives the lambda.
+    std::atomic<bool>* row_mode_incomplete = &_row_mode_incomplete;
+
+    _worker = QThread::create([analysis_job, status_func, directory, do_quantification, line_mode, row_mode_incomplete]()
     {
         try
         {
@@ -111,7 +119,20 @@ void PerPixelFitWidget::runProcessing()
             {
                 io::file::File_Scan::inst()->populate_netcdf_hdf5_files(directory);
 
-                process_dataset_files(analysis_job, status_func);
+                if (line_mode)
+                {
+                    // Bounded memory path: one scan row is loaded, fitted and
+                    // written at a time, so a dataset larger than RAM still fits.
+                    if (false == line_processing::process_dataset_files_line(analysis_job, status_func))
+                    {
+                        logW << "Row by row processing did not complete for every dataset/detector\n";
+                        row_mode_incomplete->store(true);
+                    }
+                }
+                else
+                {
+                    process_dataset_files(analysis_job, status_func);
+                }
                 if (do_quantification)
                 {
                     perform_quantification(analysis_job, true);
@@ -137,6 +158,15 @@ void PerPixelFitWidget::onProcessingFinished()
 {
     emit processed_list_update(_optionsWidget->fileList());
     _optionsWidget->setStoped();
+
+    if (_row_mode_incomplete.exchange(false))
+    {
+        QMessageBox::warning(this, "Row by row processing incomplete",
+            "Row by row processing could not produce output for every dataset and detector. "
+            "See the log for which ones failed.\n\n"
+            "Spectra stored inside .mda files cannot be read a row at a time. For those datasets, "
+            "uncheck 'Process row by row (low memory)' and run again.");
+    }
 
     if (_worker != nullptr)
     {

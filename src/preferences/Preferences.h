@@ -149,6 +149,9 @@
 #define STR_PREF_SAVED_CONTRAST "Saved_Contrast"
 #define STR_PRF_ScaleBarVisible "ScaleBarVisible"
 #define STR_PFR_SHOW_ELEMENT_RATIOS "ShowElementRatios"
+// Per pixel fitting: fit and save one scan row at a time instead of loading the
+// whole spectra volume into memory first. Slower, but bounded memory.
+#define STR_PRF_PER_PIXEL_LINE_PROCESSING "PerPixelLineProcessing"
 
 /**
  * @brief Read and save preferences between application restarts, the vaule key
