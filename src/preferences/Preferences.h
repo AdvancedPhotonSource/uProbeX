@@ -152,6 +152,10 @@
 // Per pixel fitting: fit and save one scan row at a time instead of loading the
 // whole spectra volume into memory first. Slower, but bounded memory.
 #define STR_PRF_PER_PIXEL_LINE_PROCESSING "PerPixelLineProcessing"
+// Take K, L and M line intensity ratios from xraylib's CS_FluorLine_Kissel instead of
+// reference/xrf_library.csv. Only meaningful when XRF-Maps was built with xraylib
+// (_BUILD_WITH_XRAYLIB); ignored otherwise.
+#define STR_PRF_USE_XRAYLIB_BRANCHING "UseXraylibBranchingRatios"
 
 /**
  * @brief Read and save preferences between application restarts, the vaule key

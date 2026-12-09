@@ -24,6 +24,7 @@
 #include <mvc/SWSModel.h>
 #include <mvc/VLM_Widget.h>
 #include <preferences/PreferencesDialog.h>
+#include <preferences/PreferencesFitting.h>
 #include <QFileDialog>
 #include <mvc/MapsElementsWidget.h>
 #include <mvc/MapsWorkspaceModel.h>
@@ -155,6 +156,13 @@ void uProbeX::check_and_set_default_pref()
     Preferences::inst()->checkAndSet(STR_PFR_SHOW_ELEMENT_RATIOS, QVariant(true));
     // Default to loading the whole spectra volume; row at a time is opt in.
     Preferences::inst()->checkAndSet(STR_PRF_PER_PIXEL_LINE_PROCESSING, QVariant(false));
+    // Default to the historic xrf_library.csv ratios so existing results are unchanged.
+    Preferences::inst()->checkAndSet(STR_PRF_USE_XRAYLIB_BRANCHING, QVariant(false));
+
+    // Push the branching ratio choice into XRF-Maps before anything is fitted. The
+    // Preferences dialog does the same on accept, so a change takes effect without a
+    // restart. No-op on a build whose XRF-Maps has no xraylib.
+    PreferencesFitting::apply_to_xrf_maps();
 }
 
 //---------------------------------------------------------------------------

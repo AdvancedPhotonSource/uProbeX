@@ -1165,6 +1165,11 @@ void ImageSegRoiDialog::_model_custom_spectra(const std::string& analysis_name, 
 			elt_map = &scalers->at(STR_ELT);
 		}
         
+        // Only consulted when the xraylib branching ratio preference is on; 0 (an
+        // override without COHERENT_SCT_ENERGY) falls the ratios back to the csv.
+        const double incident_energy = fit_params.contains(STR_COHERENT_SCT_ENERGY)
+            ? fit_params.at(STR_COHERENT_SCT_ENERGY).value : 0.0;
+
         if(false == fit_params.contains(STR_COHERENT_SCT_AMPLITUDE))
         {
             data_struct::Fit_Param<double> param(STR_COHERENT_SCT_AMPLITUDE, 1.0e-10);
@@ -1190,7 +1195,7 @@ void ImageSegRoiDialog::_model_custom_spectra(const std::string& analysis_name, 
                         if(eptr != nullptr)
                         {
                             auto em = std::make_shared<data_struct::Fit_Element_Map<double>>(itr.first, eptr);
-                            em->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element("Si")); // don't know how to look up
+                            em->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element("Si"), false, false, incident_energy); // don't know how to look up the detector element
                             elements_to_model[itr.first] = std::move(em);
                         }
                         else

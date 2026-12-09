@@ -62,6 +62,14 @@ public:
 
    double getFitParamValue(const std::string name) { return _fit_parameters.at(name).value; }
 
+   /// Incident beam energy in keV, or 0 when no fit parameters are loaded yet.
+   /// Fit_Parameters::at() throws on a missing key, so this is the accessor to use
+   /// where the table may still be empty, such as before a dataset has been opened.
+   double getIncidentEnergy() const
+   {
+      return _fit_parameters.contains(STR_COHERENT_SCT_ENERGY) ? _fit_parameters.at(STR_COHERENT_SCT_ENERGY).value : 0.0;
+   }
+
    double getDataValueForRow(int row);
 
    void setDataValueForRow(int row, double val);

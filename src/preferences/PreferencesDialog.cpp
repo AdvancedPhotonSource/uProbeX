@@ -12,6 +12,7 @@
 #include <preferences/PreferencesSolverOption.h>
 #include <preferences/PreferencesAutoSave.h>
 #include <preferences/PreferencesExport.h>
+#include <preferences/PreferencesFitting.h>
 #include <gstar/AbstractImageWidget.h>
 
 #include <QListView>
@@ -73,6 +74,17 @@ PreferencesDialog::PreferencesDialog(QList<gstar::AbstractImageWidget*> windowLi
    m_exportOptionsButton->setText("Export");
    m_exportOptionsButton->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
 
+   // The only option on this page is the xraylib branching ratio source, so without
+   // xraylib the page would be empty. changePage() maps list row to stack index
+   // directly, so the entry and the page have to be appended together, last.
+   m_fittingOptionsButton = nullptr;
+   if (PreferencesFitting::is_available())
+   {
+      m_fittingOptionsButton = new QListWidgetItem(m_contentsWidget);
+      m_fittingOptionsButton->setText("Fitting");
+      m_fittingOptionsButton->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+   }
+
 
    // Create preference pages
    m_pagesWidget = new QStackedWidget;
@@ -90,6 +102,12 @@ PreferencesDialog::PreferencesDialog(QList<gstar::AbstractImageWidget*> windowLi
    m_pagesWidget->addWidget(m_autoSaveOptionsWidget);
    m_exportOptionsWidget = new PreferencesExport();
    m_pagesWidget->addWidget(m_exportOptionsWidget);
+   m_fittingOptionsWidget = nullptr;
+   if (m_fittingOptionsButton != nullptr)
+   {
+      m_fittingOptionsWidget = new PreferencesFitting();
+      m_pagesWidget->addWidget(m_fittingOptionsWidget);
+   }
 
 
    // Configuration layout
@@ -183,7 +201,12 @@ void PreferencesDialog::accept()
     Preferences::inst()->setValue(STR_PRF_ExportPrintPxPyOnExportedImage,m_exportOptionsWidget->getPrintPyPxOnExportedImage());
     Preferences::inst()->setValue(STR_PRF_ExportPrintWidthHeightOnExportedImage,m_exportOptionsWidget->getPrintWidthHeightOnExportedImage());
     Preferences::inst()->setValue(STR_PRF_ExportSelectedXmlOption,m_exportOptionsWidget->getSelectedXmlExportOption());
-   
+
+    if (m_fittingOptionsWidget != nullptr)
+    {
+        m_fittingOptionsWidget->acceptChanges();
+    }
+
     Preferences::inst()->save();
    // Close with accept
    QDialog::accept();

@@ -7,6 +7,7 @@
 #define FitElementsTableModel_H_
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <QAbstractTableModel>
 #include <QList>
@@ -47,6 +48,16 @@ public:
    FitElementsTableModel(std::string detector_element, QObject* parent = 0);
 
    ~FitElementsTableModel();
+
+   /**
+    * @brief Supply the incident beam energy used when recomputing energy ratios.
+    *
+    * Asked for on each use rather than cached, since the user can edit
+    * COHERENT_SCT_ENERGY in the fit parameters table between two edits here. Only
+    * consulted when the xraylib branching ratio preference is on; the
+    * xrf_library.csv ratios are energy independent.
+    */
+   void setIncidentEnergyProvider(std::function<double()> provider) { _incident_energy_provider = std::move(provider); }
 
    //void setDisplayHeaderMinMax(bool val);
    
@@ -308,6 +319,13 @@ private:
    std::map<int, std::unique_ptr<TreeItem>> _nodes;
 
    std::string _detector_element;
+
+   /// Incident energy in keV, or 0 when no provider has been installed, which falls
+   /// the ratios back to xrf_library.csv -- the behaviour before the energy was wired
+   /// in, and what the csv path does regardless.
+   double _incident_energy() const { return _incident_energy_provider ? _incident_energy_provider() : 0.0; }
+
+   std::function<double()> _incident_energy_provider;
 
    bool _is_log10;
 
