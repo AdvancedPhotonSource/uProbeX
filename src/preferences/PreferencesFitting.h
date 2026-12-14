@@ -28,7 +28,7 @@ public:
 
    /**
     * @brief True when the XRF-Maps that was linked in can supply xraylib backed
-    *        branching ratios. Checks both the build flag inherited from XRF-Maps and
+    *        x-ray data. Checks both the build flag inherited from XRF-Maps and
     *        quantification::models::fp_available(), so a uProbeX configured against an
     *        xraylib build but running against a library rebuilt without it still
     *        reports the truth.
@@ -36,28 +36,47 @@ public:
    static bool is_available();
 
    /**
-    * @brief Push STR_PRF_USE_XRAYLIB_BRANCHING into XRF-Maps' process wide switch.
+    * @brief Push STR_PRF_USE_XRAYLIB into XRF-Maps' process wide switch.
     *
-    * The switch is read by Fit_Element_Map::init_energy_ratio_for_detector_element(),
-    * so this takes effect for every ratio computed after the call. Safe to call on a
-    * build without xraylib, where it is a no-op.
+    * Must be called from main() before element information is loaded, and never
+    * again: the switch decides whether Element_Info_Map is filled from xraylib or
+    * parsed from reference/xrf_library.csv, and XRF-Maps requires that the two
+    * sources are never mixed. Flipping it after the table is loaded would leave
+    * absorption and branching ratios reading xraylib while the table still held
+    * csv values, so the Preferences dialog only stores the choice and asks for a
+    * restart.
+    *
+    * Safe to call on a build without xraylib, where set_use_xraylib warns and
+    * leaves the switch off.
     */
-   static void apply_to_xrf_maps();
+   static void apply_startup_preference();
+
+   /**
+    * @brief Whether XRF-Maps is actually running on xraylib right now.
+    *
+    * Reads the live switch rather than the preference, so it stays false when the
+    * preference asks for xraylib on a build that has none. main() uses it to pick
+    * which element info loader to call.
+    */
+   static bool xraylib_active();
 
    PreferencesFitting(QWidget* parent = nullptr);
 
    ~PreferencesFitting();
 
    /**
-    * @brief Save the widget state to Preferences and apply it.
+    * @brief Save the widget state to Preferences.
+    *
+    * Does not apply the change to XRF-Maps -- see apply_startup_preference() --
+    * and tells the user a restart is needed when the choice actually changed.
     */
    void acceptChanges();
 
 private:
 
-   enum BranchingSource { BRANCHING_CSV = 0, BRANCHING_XRAYLIB = 1 };
+   enum XrayDataSource { SOURCE_REFERENCE_TABLES = 0, SOURCE_XRAYLIB = 1 };
 
-   QComboBox* _cb_branching_source;
+   QComboBox* _cb_xray_data_source;
 
 };
 

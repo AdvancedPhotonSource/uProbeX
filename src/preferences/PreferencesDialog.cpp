@@ -74,7 +74,7 @@ PreferencesDialog::PreferencesDialog(QList<gstar::AbstractImageWidget*> windowLi
    m_exportOptionsButton->setText("Export");
    m_exportOptionsButton->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
 
-   // The only option on this page is the xraylib branching ratio source, so without
+   // The only option on this page is the xraylib x-ray data source, so without
    // xraylib the page would be empty. changePage() maps list row to stack index
    // directly, so the entry and the page have to be appended together, last.
    m_fittingOptionsButton = nullptr;

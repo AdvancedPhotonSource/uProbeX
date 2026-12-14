@@ -152,10 +152,15 @@
 // Per pixel fitting: fit and save one scan row at a time instead of loading the
 // whole spectra volume into memory first. Slower, but bounded memory.
 #define STR_PRF_PER_PIXEL_LINE_PROCESSING "PerPixelLineProcessing"
-// Take K, L and M line intensity ratios from xraylib's CS_FluorLine_Kissel instead of
-// reference/xrf_library.csv. Only meaningful when XRF-Maps was built with xraylib
-// (_BUILD_WITH_XRAYLIB); ignored otherwise.
-#define STR_PRF_USE_XRAYLIB_BRANCHING "UseXraylibBranchingRatios"
+// Take every x-ray property -- line energies, yields, edge energies, jump factors,
+// density, atomic weight, absorption and line intensity ratios -- from xraylib instead
+// of reference/xrf_library.csv plus reference/henke.xdr. The two sources are never
+// mixed, so this decides how Element_Info_Map is filled and is therefore read once in
+// main() before the table is loaded; changing it needs a restart. Only meaningful when
+// XRF-Maps was built with xraylib (_BUILD_WITH_XRAYLIB); ignored otherwise.
+// The key differs from the old "UseXraylibBranchingRatios" on purpose: that setting
+// only swapped branching ratios, so an old stored value must not be read as this one.
+#define STR_PRF_USE_XRAYLIB "UseXraylib"
 
 /**
  * @brief Read and save preferences between application restarts, the vaule key

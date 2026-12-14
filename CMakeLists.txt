@@ -60,6 +60,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 list(APPEND CMAKE_LIBRARY_PATH "${PROJECT_SOURCE_DIR}/../XRF-Maps/build")
 link_directories("${PROJECT_SOURCE_DIR}/../XRF-Maps/build")
 
+# The sibling XRF-Maps build tree is where XRF_MapsConfig.cmake is exported, so append it
+# to the general package search path. An explicit -DXRF_Maps_DIR=... still wins, and so
+# does anything earlier in CMAKE_PREFIX_PATH; this only provides the in-tree default.
+list(APPEND CMAKE_PREFIX_PATH "${PROJECT_SOURCE_DIR}/../XRF-Maps/build")
+
 option(BUILD_WITH_TIRPC "Build tripc library for libxrpc (RedHat 8)" OFF)
 
 IF(UNIX)
@@ -243,7 +248,9 @@ IF( EXISTS "${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json" )
   )
 ENDIF()
 
-IF(NOT DEFINED CMAKE_PREFIX_PATH)
+# Note: the normal variable CMAKE_PREFIX_PATH is appended to above for XRF-Maps, so test
+# the cache entry here -- otherwise this hint about Qt would never be printed.
+IF(NOT DEFINED CACHE{CMAKE_PREFIX_PATH})
   set(CMAKE_PREFIX_PATH CACHE PATH "")
   MESSAGE( "IF qt6-config.cmake is not found, set CMAKE_PREFIX_PATH = Qt root directory")
 ENDIF()

@@ -12,6 +12,8 @@
 #include <QMetaObject>
 #include <QTextStream>
 #include "mvc/LiveMapsElementsWidget.h"
+#include <preferences/PreferencesFitting.h>
+#include "data_struct/element_info.h"
 
 #include <mutex>
 #include <streambuf>
@@ -264,16 +266,35 @@ int main(int argc, char** argv)
         logE << " Could not load " << scaler_lookup_yaml << ". Won't be able to translate from PV to Label for scalers!\n";
     }
 
+    // Read STR_PRF_USE_XRAYLIB before loading element information, because it selects
+    // where that information comes from and the two sources are never mixed. This is
+    // the only place the switch is set: see PreferencesFitting::apply_startup_preference().
+    // On a build without xraylib it leaves the switch off, so the csv branch below runs.
+    PreferencesFitting::apply_startup_preference();
+
     //load element information
-    if (false == io::file::load_element_info<float>(element_henke_filename, element_csv_filename))
+    if (PreferencesFitting::xraylib_active())
     {
-        logE << "loading element information: " << "\n";
-        return -1;
+        logI << " X-ray properties = xraylib (reference tables not read)\n";
+        if (false == data_struct::load_element_info_from_xraylib<float>()
+            || false == data_struct::load_element_info_from_xraylib<double>())
+        {
+            logE << "loading element information from xraylib" << "\n";
+            return -1;
+        }
     }
-    if (false == io::file::load_element_info<double>(element_henke_filename, element_csv_filename))
+    else
     {
-        logE << "loading element information: " << "\n";
-        return -1;
+        if (false == io::file::load_element_info<float>(element_henke_filename, element_csv_filename))
+        {
+            logE << "loading element information: " << "\n";
+            return -1;
+        }
+        if (false == io::file::load_element_info<double>(element_henke_filename, element_csv_filename))
+        {
+            logE << "loading element information: " << "\n";
+            return -1;
+        }
     }
     
 //#if defined _WIN32 || defined __CYGWIN__
