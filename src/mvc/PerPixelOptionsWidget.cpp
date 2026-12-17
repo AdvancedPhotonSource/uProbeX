@@ -9,6 +9,7 @@
 #include <core/process_whole.h>
 #include <QScrollArea>
 #include <QMessageBox>
+#include <preferences/Preferences.h>
 
 //---------------------------------------------------------------------------
 
@@ -192,6 +193,8 @@ void PerPixelOptionsWidget::onStatusUpdate(qulonglong cur_block, qulonglong tota
         _progressBarBlocks->setRange(0, _total_blocks);
     }
 
+    // Whole volume counts pixels from 0, so block 0 is the first report of a new
+    // dataset/detector/routine pass.
     _cur_block = cur_block;
     if (_cur_block == 0)
     {

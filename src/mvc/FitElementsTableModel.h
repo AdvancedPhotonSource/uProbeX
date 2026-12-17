@@ -7,6 +7,7 @@
 #define FitElementsTableModel_H_
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <QAbstractTableModel>
 #include <QList>

@@ -1190,7 +1190,7 @@ void ImageSegRoiDialog::_model_custom_spectra(const std::string& analysis_name, 
                         if(eptr != nullptr)
                         {
                             auto em = std::make_shared<data_struct::Fit_Element_Map<double>>(itr.first, eptr);
-                            em->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element("Si")); // don't know how to look up
+                            em->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element("Si"), false, false); // don't know how to look up the detector element
                             elements_to_model[itr.first] = std::move(em);
                         }
                         else

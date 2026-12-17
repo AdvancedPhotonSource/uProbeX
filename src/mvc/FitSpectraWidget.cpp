@@ -950,7 +950,7 @@ void FitSpectraWidget::add_element()
             }
         }
 
-        fit_element->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element));
+        fit_element->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
         //check if it exists in list
         if(_elements_to_fit->count(el_name.toStdString()) == 0)
         {
@@ -1456,8 +1456,8 @@ void FitSpectraWidget::element_selection_changed(int index)
         em.set_as_pileup(_cb_pileup_elements->currentText().toStdString(), Element_Info_Map<double>::inst()->get_element(_cb_pileup_elements->currentText().toStdString()));
     }
 
-    em.init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element));
-    double incident_energy = _fit_params_table_model->getFitParamValue(STR_COHERENT_SCT_ENERGY);
+    double incident_energy = _fit_params_table_model->getIncidentEnergy();
+    em.init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
     _spectra_widget->set_element_lines(&em, incident_energy);
 }
 
@@ -1542,7 +1542,7 @@ void FitSpectraWidget::update_spectra_top_axis()
                 }
             }
 
-            em.init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element));
+            em.init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
             if (em.center() > 0.)
             {
                 labels[em.center()] = itr.first;

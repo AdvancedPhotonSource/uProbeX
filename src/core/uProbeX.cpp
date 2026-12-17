@@ -24,6 +24,7 @@
 #include <mvc/SWSModel.h>
 #include <mvc/VLM_Widget.h>
 #include <preferences/PreferencesDialog.h>
+#include <preferences/PreferencesFitting.h>
 #include <QFileDialog>
 #include <mvc/MapsElementsWidget.h>
 #include <mvc/MapsWorkspaceModel.h>
@@ -153,6 +154,14 @@ void uProbeX::check_and_set_default_pref()
     Preferences::inst()->checkAndSet(STR_PFR_SHOW_SCAN_QUEUE_HEADER, QVariant(true));
     Preferences::inst()->checkAndSet(STR_PRF_ScaleBarVisible, QVariant(true));
     Preferences::inst()->checkAndSet(STR_PFR_SHOW_ELEMENT_RATIOS, QVariant(true));
+    // Default to the historic reference tables so existing results are unchanged.
+    Preferences::inst()->checkAndSet(STR_PRF_USE_XRAYLIB, QVariant(false));
+
+    // The xraylib switch is deliberately NOT applied here: it decides how
+    // Element_Info_Map is filled, which main() has already done by the time this
+    // runs. Applying it now would leave absorption and branching ratios on xraylib
+    // while the table still held csv values. main() calls
+    // PreferencesFitting::apply_startup_preference() before the load instead.
 }
 
 //---------------------------------------------------------------------------

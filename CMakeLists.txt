@@ -60,6 +60,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 list(APPEND CMAKE_LIBRARY_PATH "${PROJECT_SOURCE_DIR}/../XRF-Maps/build")
 link_directories("${PROJECT_SOURCE_DIR}/../XRF-Maps/build")
 
+# The sibling XRF-Maps build tree is where XRF_MapsConfig.cmake is exported, so append it
+# to the general package search path. An explicit -DXRF_Maps_DIR=... still wins, and so
+# does anything earlier in CMAKE_PREFIX_PATH; this only provides the in-tree default.
+list(APPEND CMAKE_PREFIX_PATH "${PROJECT_SOURCE_DIR}/../XRF-Maps/build")
+
 option(BUILD_WITH_TIRPC "Build tripc library for libxrpc (RedHat 8)" OFF)
 
 IF(UNIX)
@@ -179,6 +184,31 @@ IF(XRF_Maps_DIR AND EXISTS "${XRF_Maps_DIR}/CMakeCache.txt")
       ENDIF()
     endforeach()
   endforeach()
+
+  # xraylib is built inside the XRF-Maps tree and linked into libxrf_fit PRIVATE, so it
+  # is neither an exported target nor an installed one. Inherit the option from the
+  # build actually being linked against: uProbeX needs to know whether the xraylib
+  # backed branching ratios exist before it offers them in Preferences.
+  foreach(_line ${_xrf_cache_lines})
+    IF("${_line}" MATCHES "^BUILD_WITH_XRAYLIB:BOOL=(ON|TRUE|1)$")
+      set(BUILD_WITH_XRAYLIB ON)
+      message(STATUS "Inheriting BUILD_WITH_XRAYLIB=ON from XRF-Maps build settings (${XRF_Maps_DIR}/CMakeCache.txt)")
+    ENDIF()
+  endforeach()
+ENDIF()
+
+IF (BUILD_WITH_XRAYLIB)
+  add_definitions(-D_BUILD_WITH_XRAYLIB)
+  # BuildXraylib.cmake leaves libxrl in the XRF-Maps build root, next to the exported
+  # config. A shared libxrf_fit has xraylib resolved inside it already, so this link is
+  # only load bearing for a static XRF-Maps -- warn rather than fail a configure that
+  # would have worked, and let the linker name the missing symbols if it does not.
+  find_library(XRAYLIB_LIBRARY NAMES xrl PATHS "${XRF_Maps_DIR}" NO_DEFAULT_PATH)
+  IF (XRAYLIB_LIBRARY)
+    message(STATUS "Found xraylib: ${XRAYLIB_LIBRARY}")
+  ELSE()
+    message(WARNING "XRF-Maps reports BUILD_WITH_XRAYLIB=ON but libxrl was not found in ${XRF_Maps_DIR}. Build XRF-Maps first if this link fails on xraylib symbols.")
+  ENDIF()
 ENDIF()
 
 IF (BUILD_WITH_METAL AND BUILD_WITH_CUDA)
@@ -218,7 +248,9 @@ IF( EXISTS "${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json" )
   )
 ENDIF()
 
-IF(NOT DEFINED CMAKE_PREFIX_PATH)
+# Note: the normal variable CMAKE_PREFIX_PATH is appended to above for XRF-Maps, so test
+# the cache entry here -- otherwise this hint about Qt would never be printed.
+IF(NOT DEFINED CACHE{CMAKE_PREFIX_PATH})
   set(CMAKE_PREFIX_PATH CACHE PATH "")
   MESSAGE( "IF qt6-config.cmake is not found, set CMAKE_PREFIX_PATH = Qt root directory")
 ENDIF()
@@ -443,4 +475,8 @@ ENDIF()
 
 IF (BUILD_WITH_CUDA)
   target_link_libraries (uProbeX PRIVATE CUDA::cudart)
+ENDIF()
+
+IF (BUILD_WITH_XRAYLIB AND XRAYLIB_LIBRARY)
+  target_link_libraries (uProbeX PRIVATE ${XRAYLIB_LIBRARY})
 ENDIF()

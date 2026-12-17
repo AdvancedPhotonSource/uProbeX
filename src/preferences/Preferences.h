@@ -149,6 +149,15 @@
 #define STR_PREF_SAVED_CONTRAST "Saved_Contrast"
 #define STR_PRF_ScaleBarVisible "ScaleBarVisible"
 #define STR_PFR_SHOW_ELEMENT_RATIOS "ShowElementRatios"
+// Take every x-ray property -- line energies, yields, edge energies, jump factors,
+// density, atomic weight, absorption and line intensity ratios -- from xraylib instead
+// of reference/xrf_library.csv plus reference/henke.xdr. The two sources are never
+// mixed, so this decides how Element_Info_Map is filled and is therefore read once in
+// main() before the table is loaded; changing it needs a restart. Only meaningful when
+// XRF-Maps was built with xraylib (_BUILD_WITH_XRAYLIB); ignored otherwise.
+// The key differs from the old "UseXraylibBranchingRatios" on purpose: that setting
+// only swapped branching ratios, so an old stored value must not be read as this one.
+#define STR_PRF_USE_XRAYLIB "UseXraylib"
 
 /**
  * @brief Read and save preferences between application restarts, the vaule key

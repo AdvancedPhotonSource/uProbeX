@@ -94,7 +94,7 @@ void ElementInfoDialog::set_selected_element(const QString& el_name)
             }
         }
 		*/
-        fit_element->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element));
+        fit_element->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
 		const std::vector<data_struct::Element_Energy_Ratio<double>>& ratios = fit_element->energy_ratios();
     	const  std::vector<double>& energy_ratio_multipliers = fit_element->energy_ratio_multipliers();
     }

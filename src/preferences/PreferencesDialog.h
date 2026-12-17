@@ -21,6 +21,7 @@ class PreferencesPythonFunc;
 class PreferencesSolverOption;
 class PreferencesAutoSave;
 class PreferencesExport;
+class PreferencesFitting;
 
 class Solver;
 
@@ -153,6 +154,12 @@ private:
    PreferencesExport* m_exportOptionsWidget;
 
    /**
+    * m_fittingOptionsWidget. Null when the linked XRF-Maps has no xraylib, which
+    * leaves the page with nothing to show, so neither it nor its list entry is created.
+    */
+   PreferencesFitting* m_fittingOptionsWidget;
+
+   /**
     * Display settings
     */
    QListWidgetItem* m_displayButton;
@@ -183,6 +190,11 @@ private:
    QListWidgetItem* m_autoSaveOptionsButton;
 
    QListWidgetItem* m_exportOptionsButton;
+
+   /**
+    * @brief m_fittingOptionsButton. Null alongside m_fittingOptionsWidget.
+    */
+   QListWidgetItem* m_fittingOptionsButton;
 
 };
 
