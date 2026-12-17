@@ -28,10 +28,15 @@ public:
 
    /**
     * @brief True when the XRF-Maps that was linked in can supply xraylib backed
-    *        x-ray data. Checks both the build flag inherited from XRF-Maps and
-    *        quantification::models::fp_available(), so a uProbeX configured against an
-    *        xraylib build but running against a library rebuilt without it still
-    *        reports the truth.
+    *        x-ray data.
+    *
+    * Reports the _BUILD_WITH_XRAYLIB flag, which uProbeX's CMakeLists inherits from
+    * the XRF-Maps build cache rather than setting on its own, so it tracks the
+    * library this binary was configured against. XRF-Maps exposes no runtime query
+    * to go with it: data_struct::set_use_xraylib() silently stays off on a library
+    * built without xraylib, and probing it here would mean flipping a process wide
+    * switch that is only safe to touch at start-up. Use xraylib_active() for the
+    * state XRF-Maps actually ended up in.
     */
    static bool is_available();
 

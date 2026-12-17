@@ -689,7 +689,7 @@ bool FitElementsTableModel::setData(const QModelIndex &index,
                         if (node->parentItem->element_data != nullptr)
                         {
                             node->parentItem->element_data->set_custom_multiply_ratio(index.row(), value.toDouble());
-                            node->parentItem->element_data->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false, _incident_energy());
+                            node->parentItem->element_data->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
                             auto ratio_vec = node->parentItem->element_data->energy_ratios();
                             if (index.row() > 0 && index.row() < ratio_vec.size())
                             {
@@ -715,7 +715,7 @@ bool FitElementsTableModel::setData(const QModelIndex &index,
                         if (node->parentItem->element_data != nullptr)
                         {
                             node->parentItem->element_data->set_width_multi(value.toDouble());
-                            node->parentItem->element_data->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false, _incident_energy());
+                            node->parentItem->element_data->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
                             emit (width_multi_changed(node->parentItem->element_data.get(), node->itemData[SYMBOL].toString()) );
                         }
                     }

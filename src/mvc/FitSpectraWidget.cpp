@@ -151,11 +151,6 @@ void FitSpectraWidget::createLayout()
     _fit_elements_table_model = std::make_unique<FitElementsTableModel>(_detector_element);
     //_fit_elements_table_model->setDisplayHeaderMinMax(true);
 
-    // Both models are owned by this widget and destroyed with it, so the capture
-    // cannot outlive the parameters model it reads.
-    _fit_elements_table_model->setIncidentEnergyProvider(
-        [this]() { return _fit_params_table_model->getIncidentEnergy(); });
-
     connect(_spectra_widget, &SpectraWidget::y_axis_changed, _fit_elements_table_model.get(), &FitElementsTableModel::update_counts_log10);
     connect(_fit_elements_table_model.get(), &FitElementsTableModel::braching_ratio_changed, this, &FitSpectraWidget::on_braching_ratio_update);
     connect(_fit_elements_table_model.get(), &FitElementsTableModel::width_multi_changed, this, &FitSpectraWidget::on_width_multi_changed);
@@ -955,7 +950,7 @@ void FitSpectraWidget::add_element()
             }
         }
 
-        fit_element->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false, _fit_params_table_model->getIncidentEnergy());
+        fit_element->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
         //check if it exists in list
         if(_elements_to_fit->count(el_name.toStdString()) == 0)
         {
@@ -1462,7 +1457,7 @@ void FitSpectraWidget::element_selection_changed(int index)
     }
 
     double incident_energy = _fit_params_table_model->getIncidentEnergy();
-    em.init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false, incident_energy);
+    em.init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
     _spectra_widget->set_element_lines(&em, incident_energy);
 }
 
@@ -1547,7 +1542,7 @@ void FitSpectraWidget::update_spectra_top_axis()
                 }
             }
 
-            em.init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false, _fit_params_table_model->getIncidentEnergy());
+            em.init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
             if (em.center() > 0.)
             {
                 labels[em.center()] = itr.first;

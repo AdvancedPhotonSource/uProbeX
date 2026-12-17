@@ -10,17 +10,16 @@
 #include <QFormLayout>
 #include <QMessageBox>
 
-// xrf_fp.h is the one XRF-Maps header that may be included without dragging in
-// xraylib.h itself, whose K_SHELL and friends are macros that collide with
-// data_struct::Electron_Shell.
-#include "quantification/models/xrf_fp.h"
+// element_info.h declares the switch without dragging in xraylib.h itself, whose
+// K_SHELL and friends are macros that collide with data_struct::Electron_Shell.
+#include "data_struct/element_info.h"
 
 //---------------------------------------------------------------------------
 
 bool PreferencesFitting::is_available()
 {
 #ifdef _BUILD_WITH_XRAYLIB
-    return quantification::models::fp_available();
+    return true;
 #else
     return false;
 #endif
@@ -34,7 +33,7 @@ void PreferencesFitting::apply_startup_preference()
     {
         return;
     }
-    quantification::models::set_use_xraylib(
+    data_struct::set_use_xraylib(
         Preferences::inst()->getValue(STR_PRF_USE_XRAYLIB).toBool());
 }
 
@@ -42,7 +41,7 @@ void PreferencesFitting::apply_startup_preference()
 
 bool PreferencesFitting::xraylib_active()
 {
-    return quantification::models::use_xraylib();
+    return data_struct::get_use_xraylib();
 }
 
 //---------------------------------------------------------------------------
@@ -69,14 +68,15 @@ PreferencesFitting::PreferencesFitting(QWidget* parent) : QWidget(parent)
         "line intensity ratios. The two sources are never mixed.\n\n"
         "reference tables is the historic behaviour and keeps existing results\n"
         "unchanged. Properties are read from reference/xrf_library.csv and absorption\n"
-        "from the reference/henke.xdr f1/f2 tables. Branching ratios are one energy\n"
-        "independent number per line.\n\n"
-        "xraylib reads neither reference file. Branching ratios then come from\n"
-        "CS_FluorLine_Kissel and depend on the incident energy: they fold in subshell\n"
-        "photoionisation, Coster-Kronig transfer and cascade, so ratios across subshells\n"
-        "(Lb1/La1, for example) are correct and lines whose subshell the beam cannot\n"
-        "ionise drop to exactly zero. Any BRANCHING_RATIO_ADJUSTMENT overrides still\n"
-        "apply on top, so review them before switching or you will double correct.\n\n"
+        "from the reference/henke.xdr f1/f2 tables, interpolated on the Henke energy\n"
+        "grid.\n\n"
+        "xraylib reads neither reference file. Line energies come from LineEnergy, edge\n"
+        "energies from EdgeEnergy, jump factors from JumpFactor, density and atomic\n"
+        "weight from ElementDensity and AtomicWeight, and each line's absolute yield\n"
+        "from FluorYield times RadRate. There is no Henke grid in this mode: f1 and f2\n"
+        "are evaluated per call through Fi and Fii at the energy actually asked for,\n"
+        "rather than interpolated between table rows. Any BRANCHING_RATIO_ADJUSTMENT\n"
+        "overrides still apply on top, so review them before switching.\n\n"
         "Changing this takes effect on the next start of uProbeX, because it decides how\n"
         "the element table is filled when the program loads.");
     lblSourceHelp->setWordWrap(true);

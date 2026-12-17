@@ -154,8 +154,6 @@ void uProbeX::check_and_set_default_pref()
     Preferences::inst()->checkAndSet(STR_PFR_SHOW_SCAN_QUEUE_HEADER, QVariant(true));
     Preferences::inst()->checkAndSet(STR_PRF_ScaleBarVisible, QVariant(true));
     Preferences::inst()->checkAndSet(STR_PFR_SHOW_ELEMENT_RATIOS, QVariant(true));
-    // Default to loading the whole spectra volume; row at a time is opt in.
-    Preferences::inst()->checkAndSet(STR_PRF_PER_PIXEL_LINE_PROCESSING, QVariant(false));
     // Default to the historic reference tables so existing results are unchanged.
     Preferences::inst()->checkAndSet(STR_PRF_USE_XRAYLIB, QVariant(false));
 

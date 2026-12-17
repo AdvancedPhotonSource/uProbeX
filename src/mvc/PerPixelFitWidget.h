@@ -24,8 +24,6 @@
 #include <QLineEdit>
 #include <QGroupBox>
 #include <QThread>
-#include <QMessageBox>
-#include <atomic>
 #include <memory>
 #include <data_struct/analysis_job.h>
 #include "mvc/PerPixelOptionsWidget.h"
@@ -88,12 +86,6 @@ protected:
    // Owned here rather than on runProcessing()'s stack because the worker thread
    // outlives that call.
    std::unique_ptr<data_struct::Analysis_Job<double>> _analysis_job;
-
-   // Set by the worker thread when row by row processing finished but could not
-   // produce output for every dataset/detector, read by onProcessingFinished() on
-   // the GUI thread. Without it a failed run looks identical to a good one: the
-   // progress bars are driven to full either way and only the log differs.
-   std::atomic<bool> _row_mode_incomplete;
 
 };
 

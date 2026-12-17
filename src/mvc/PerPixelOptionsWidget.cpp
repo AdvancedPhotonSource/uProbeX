@@ -60,26 +60,9 @@ void PerPixelOptionsWidget::createLayout()
     _proc_nnls = new QCheckBox("Non-Negative Least Squares Analysis");
     _proc_matrix = new QCheckBox("Per Pixel Matrix Analysis");
 
-    _proc_line_mode = new QCheckBox("Process row by row (low memory)");
-    _proc_line_mode->setToolTip("Unchecked: load the whole spectra volume for a detector into memory, then fit it.\n"
-                                "Checked: load, fit and save one scan row at a time. Memory use stays bounded by a\n"
-                                "single row instead of the whole scan, which is slower but lets large datasets fit\n"
-                                "on machines with limited RAM.\n\n"
-                                "Not supported for spectra embedded in .mda files; those need netCDF or HDF5 input.");
-    _proc_line_mode->setChecked(Preferences::inst()->getValue(STR_PRF_PER_PIXEL_LINE_PROCESSING).toBool());
-    _line_mode = _proc_line_mode->isChecked();
-    // Saved on toggle rather than on Run so the choice survives closing the
-    // window without starting a fit.
-    connect(_proc_line_mode, &QCheckBox::toggled, this, [](bool checked)
-    {
-        Preferences::inst()->setValue(STR_PRF_PER_PIXEL_LINE_PROCESSING, checked);
-        Preferences::inst()->save();
-    });
-
     v_proc_layout->addWidget(_proc_roi);
     v_proc_layout->addWidget(_proc_nnls);
     v_proc_layout->addWidget(_proc_matrix);
-    v_proc_layout->addWidget(_proc_line_mode);
 
     _processing_grp->setLayout(v_proc_layout);
     _processing_grp->setTitle("Processing Options");
@@ -211,12 +194,9 @@ void PerPixelOptionsWidget::onStatusUpdate(qulonglong cur_block, qulonglong tota
     }
 
     // Whole volume counts pixels from 0, so block 0 is the first report of a new
-    // dataset/detector/routine pass. Line mode counts completed rows, so its first
-    // report of a pass is 1, never 0.
-    const qulonglong first_block_of_pass = _line_mode ? 1 : 0;
-
+    // dataset/detector/routine pass.
     _cur_block = cur_block;
-    if (_cur_block == first_block_of_pass)
+    if (_cur_block == 0)
     {
         _cur_file++;
         _progressBarFiles->setValue(_cur_file-1);

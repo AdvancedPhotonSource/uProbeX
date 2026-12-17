@@ -94,14 +94,7 @@ void ElementInfoDialog::set_selected_element(const QString& el_name)
             }
         }
 		*/
-        // Only consulted when the xraylib branching ratio preference is on; 0 (no
-        // override loaded, or one without COHERENT_SCT_ENERGY) falls back to the csv.
-        double incident_energy = 0.0;
-        if (_param_override != nullptr && _param_override->fit_params.contains(STR_COHERENT_SCT_ENERGY))
-        {
-            incident_energy = _param_override->fit_params.at(STR_COHERENT_SCT_ENERGY).value;
-        }
-        fit_element->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false, incident_energy);
+        fit_element->init_energy_ratio_for_detector_element(data_struct::Element_Info_Map<double>::inst()->get_element(_detector_element), false, false);
 		const std::vector<data_struct::Element_Energy_Ratio<double>>& ratios = fit_element->energy_ratios();
     	const  std::vector<double>& energy_ratio_multipliers = fit_element->energy_ratio_multipliers();
     }

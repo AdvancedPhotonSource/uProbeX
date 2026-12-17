@@ -14,7 +14,7 @@
 #include "mvc/LiveMapsElementsWidget.h"
 #include <preferences/PreferencesFitting.h>
 #include "data_struct/element_info.h"
-
+#include "data_struct/element_info_xraylib.h"
 #include <mutex>
 #include <streambuf>
 

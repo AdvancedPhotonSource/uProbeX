@@ -67,10 +67,6 @@ public:
 
     bool performQuantificationChecked() { return _perform_quantification->isChecked();  }
 
-    // True when the user asked for the bounded memory path: one scan row loaded,
-    // fitted and written at a time instead of the whole spectra volume at once.
-    bool lineProcessingChecked() { return _proc_line_mode->isChecked(); }
-
     QStringList fileList() { return _file_list;}
 
     void setExportOptionsVisible(bool val) {_saving_grp->setVisible(val);}
@@ -90,14 +86,6 @@ public:
         {
             analysis_job.fitting_routines.push_back(data_struct::Fitting_Routines::GAUSS_MATRIX);
         }
-
-        // Whole volume loads every spectra for a detector into RAM before fitting;
-        // line mode holds a single row. Remembered between runs because it is a
-        // property of the machine, not of the dataset.
-        _line_mode = _proc_line_mode->isChecked();
-        analysis_job.processing_mode = _line_mode
-            ? data_struct::PROCESSING_MODE::SPECTRA_LINE
-            : data_struct::PROCESSING_MODE::WHOLE_VOLUME;
 
         if (_save_avg->isChecked())
         {
@@ -189,12 +177,6 @@ public:
         {
             _total_file_range = (analysis_job.fitting_routines.size() * analysis_job.dataset_files.size());
         }
-        else if (_line_mode)
-        {
-            // Line mode walks each dataset/detector pair once and fits every
-            // routine as the row goes by, so the routines are not a separate pass.
-            _total_file_range = (analysis_job.dataset_files.size() * analysis_job.detector_num_arr.size());
-        }
         else
         {
             _total_file_range = (analysis_job.fitting_routines.size() * analysis_job.dataset_files.size() * analysis_job.detector_num_arr.size());
@@ -262,14 +244,6 @@ protected:
    QCheckBox* _proc_nnls;
 
    QCheckBox* _proc_matrix;
-
-   QCheckBox* _proc_line_mode;
-
-   // Mirrors _proc_line_mode as of the last updateAnalysisJob() call. The status
-   // callback means different things in the two modes, so onStatusUpdate() has to
-   // know which one the running fit is using, and it must not read a widget that
-   // the user could have toggled since.
-   bool _line_mode;
 
    QCheckBox* _save_avg;
 
