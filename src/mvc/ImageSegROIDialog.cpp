@@ -675,6 +675,14 @@ void ImageSegRoiDialog::onAccept()
 void ImageSegRoiDialog::onPlot()
 {	
 	std::vector<gstar::RoiMaskGraphicsItem*> rois = _int_img_widget->getAllROIs();
+	// Every ROI below is read under the HDF5 mutex - one lock per ROI, and one
+	// per pixel in the model spectra path. A running per pixel or batch fit owns
+	// that mutex for its whole duration, so decline rather than freeze the GUI.
+	if (hdf5::busy_for_gui_thread())
+	{
+		logW << "HDF5 is busy with a running fit, can not plot ROI spectra right now\n";
+		return;
+	}
 	if (_model != nullptr)
     {
 		_tab_widget->setCurrentIndex(1);

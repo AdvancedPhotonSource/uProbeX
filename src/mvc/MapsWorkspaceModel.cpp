@@ -620,7 +620,7 @@ std::shared_ptr<MapsH5Model> MapsWorkspaceModel::get_MapsH5_Model(QString name)
 
 //---------------------------------------------------------------------------
 
-RAW_Model* MapsWorkspaceModel::get_RAW_Model(QString name)
+std::shared_ptr<RAW_Model> MapsWorkspaceModel::get_RAW_Model(QString name)
 {
     // ImageStackControlWidget::onLoad_Model() calls this on the GUI thread, so
     // it must not block behind a running per pixel / batch fit.
@@ -633,7 +633,7 @@ RAW_Model* MapsWorkspaceModel::get_RAW_Model(QString name)
 	
     if(_raw_models.count(name) > 0)
     {
-        return _raw_models[name].get();
+        return _raw_models[name];
     }
     // Resolve under the lock and release before loading. The previous
     // _raw_fileinfo_list[name] was also a mutating operator[], inserting a
@@ -652,7 +652,7 @@ RAW_Model* MapsWorkspaceModel::get_RAW_Model(QString name)
 
     if(found)
     {
-        auto model = std::make_unique<RAW_Model>();
+        auto model = std::make_shared<RAW_Model>();
         for(auto &itr : _fit_params_override_dict)
         {
             model->setParamOverride(itr.first, itr.second);
@@ -671,9 +671,8 @@ RAW_Model* MapsWorkspaceModel::get_RAW_Model(QString name)
 		}
         if(model->load(fileInfo.absolutePath(), fileInfo.fileName()))
         {
-            RAW_Model* raw_ptr = model.get();
-            _raw_models.insert( {fileInfo.fileName(), std::move(model)} );
-            return raw_ptr;
+            _raw_models.insert( {fileInfo.fileName(), model} );
+            return model;
         }
     }
 
@@ -682,11 +681,11 @@ RAW_Model* MapsWorkspaceModel::get_RAW_Model(QString name)
 
 //---------------------------------------------------------------------------
 
-VLM_Model* MapsWorkspaceModel::get_VLM_Model(QString name)
+std::shared_ptr<VLM_Model> MapsWorkspaceModel::get_VLM_Model(QString name)
 {
     if(_vlm_models.count(name) > 0)
     {
-        return _vlm_models[name].get();
+        return _vlm_models[name];
     }
     // Resolve under the lock; job 2 may still be merging into the list.
     QFileInfo fileInfo;
@@ -703,27 +702,26 @@ VLM_Model* MapsWorkspaceModel::get_VLM_Model(QString name)
 
     if(found)
     {
-        std::unique_ptr<VLM_Model> model;
+        std::shared_ptr<VLM_Model> model;
         QString ext = fileInfo.suffix().toLower();
         if (ext == "tif" || ext == "tiff")
         {
-            model = std::make_unique<TIFF_Model>();
+            model = std::make_shared<TIFF_Model>();
         }
         else if (ext == "sws")
         {
-            model = std::make_unique<SWSModel>();
+            model = std::make_shared<SWSModel>();
         }
         else if (ext == "png")
         {
-            model = std::make_unique<PNG_Model>();
+            model = std::make_shared<PNG_Model>();
         }
         if (model != nullptr)
         {
             if (model->load(fileInfo.absoluteFilePath()))
             {
-                VLM_Model* raw_ptr = model.get();
-                _vlm_models.insert({ fileInfo.fileName(), std::move(model) });
-                return raw_ptr;
+                _vlm_models.insert({ fileInfo.fileName(), model });
+                return model;
             }
         }
     }

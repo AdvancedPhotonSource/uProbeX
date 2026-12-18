@@ -50,7 +50,8 @@ void RoiStatisticsWidget::_insert_item(QString roiName,
 										const std::vector<std::pair<int, int>>& roi_pixels,
 										int i,
 										const data_struct::ArrayXXr<float>* normalizer,
-										const Calibration_curve<double>* calib_curve)
+										const Calibration_curve<double>* calib_curve,
+										double amp_factor)
 {
 	_table_widget->setItem(i, ROI_Name, new QTableWidgetItem(roiName));
 	_table_widget->setItem(i, MapName, new QTableWidgetItem(imgName));
@@ -102,7 +103,7 @@ void RoiStatisticsWidget::_insert_item(QString roiName,
 		cts_arr[j] = val;
 		if(hasNorm && array_contains(*normalizer, pitr.second, pitr.first))
 		{
-			double ug = (val / (*normalizer)(pitr.second, pitr.first) / calib_val);
+			double ug = (val / (*normalizer)(pitr.second, pitr.first) / calib_val) * amp_factor;
 			sum_ugcm2 += ug;
 			min_ug = std::min(ug,min_ug);
 			max_ug = std::max(ug,max_ug);
@@ -134,7 +135,7 @@ void RoiStatisticsWidget::_insert_item(QString roiName,
 		std_dev_cts += pow((val - mean_cts), 2);
 		if(hasNorm && array_contains(*normalizer, pitr.second, pitr.first))
 		{
-			double ug = (val / (*normalizer)(pitr.second, pitr.first) / calib_val);
+			double ug = (val / (*normalizer)(pitr.second, pitr.first) / calib_val) * amp_factor;
 			std_dev_ug +=  pow((ug - mean_ug), 2);
 		}
 	}
@@ -198,7 +199,8 @@ void RoiStatisticsWidget::setData(QDir model_dir,
 								std::unordered_map<std::string, data_struct::ArrayXXr<float>>& img_data, 
 								std::vector<gstar::RoiMaskGraphicsItem*>& roi_list,
                      			const data_struct::ArrayXXr<float>* normalizer,
-                     			const Calibration_curve<double>* calib_curve)
+                     			const Calibration_curve<double>* calib_curve,
+                     			double amp_factor)
 {
 
 	int total = img_data.size() * roi_list.size();
@@ -234,7 +236,7 @@ void RoiStatisticsWidget::setData(QDir model_dir,
 		{
 			if (img_data.count(itr) > 0)
 			{
-				_insert_item(roi_itr->getName(), QString::fromLatin1(itr.c_str(), itr.length()), sq_area, img_data.at(itr), roi_pixels, i, normalizer, calib_curve);				
+				_insert_item(roi_itr->getName(), QString::fromLatin1(itr.c_str(), itr.length()), sq_area, img_data.at(itr), roi_pixels, i, normalizer, calib_curve, amp_factor);				
 				done_map[itr] = 1;
 				i++;
 			}
@@ -245,7 +247,7 @@ void RoiStatisticsWidget::setData(QDir model_dir,
 		{
 			if (img_data.count(itr) > 0)
 			{
-				_insert_item(roi_itr->getName(), QString::fromLatin1(itr.c_str(), itr.length()), sq_area, img_data.at(itr), roi_pixels, i, normalizer, calib_curve);
+				_insert_item(roi_itr->getName(), QString::fromLatin1(itr.c_str(), itr.length()), sq_area, img_data.at(itr), roi_pixels, i, normalizer, calib_curve, amp_factor);
 				done_map[itr] = 1;
 				i++;
 			}
@@ -255,7 +257,7 @@ void RoiStatisticsWidget::setData(QDir model_dir,
 		{
 			if (img_data.count(itr) > 0)
 			{
-				_insert_item(roi_itr->getName(), QString::fromLatin1(itr.c_str(), itr.length()),sq_area, img_data.at(itr), roi_pixels, i, normalizer, calib_curve);
+				_insert_item(roi_itr->getName(), QString::fromLatin1(itr.c_str(), itr.length()),sq_area, img_data.at(itr), roi_pixels, i, normalizer, calib_curve, amp_factor);
 				done_map[itr] = 1;
 				i++;
 			}
@@ -265,7 +267,7 @@ void RoiStatisticsWidget::setData(QDir model_dir,
 		{
 			if(done_map.count(itr.first) == 0)
 			{
-				_insert_item(roi_itr->getName(), QString::fromLatin1(itr.first.c_str(), itr.first.length()), sq_area, itr.second, roi_pixels, i, normalizer, calib_curve);
+				_insert_item(roi_itr->getName(), QString::fromLatin1(itr.first.c_str(), itr.first.length()), sq_area, itr.second, roi_pixels, i, normalizer, calib_curve, amp_factor);
 				i++;
 			}
 		}

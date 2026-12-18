@@ -21,6 +21,7 @@
 #include <mvc/AbstractWindowController.h>
 #include <core/SubWindow.h>
 #include <core/ColorMap.h>
+#include <core/Hdf5Mutex.h>
 #include <mvc/SWSModel.h>
 #include <mvc/VLM_Widget.h>
 #include <preferences/PreferencesDialog.h>
@@ -534,21 +535,36 @@ void uProbeX::onBatchExportImages()
     bool save_tiff = _batch_export_dialog->get_save_tiff();
     bool save_ascii = _batch_export_dialog->get_save_ascii();
 
+    // MapsH5Model::load() declines while a per pixel or batch fit owns the HDF5
+    // mutex, so starting now would "succeed" with every dataset skipped and write
+    // an empty export. Refuse up front and say why instead.
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, not starting batch export\n";
+        return;
+    }
+
     _batch_export_dialog->setRunEnabled(false);
 
     size_t cur = 0;
     size_t total = h5_list.size();
     _batch_export_dialog->status_callback(cur, total);
 
+    // This loop runs on the GUI thread and nothing pumps the event loop, so the
+    // window does not repaint and there is no way to cancel until it finishes.
+    // There used to be an isVisible() check here, with a comment claiming that
+    // status_callback() pumped events. It does not - see
+    // ExportMapsDialog::status_callback(), which only moves the progress bar - so
+    // the close event could never arrive, isVisible() could never go false, and
+    // the check was dead. Both are removed rather than left to mislead.
+    //
+    // Do NOT "fix" the missing cancel by calling processEvents() here. This loop
+    // holds raw controller / model / h5_list / colormap pointers, and pumping
+    // would let the user close the workspace and free them mid iteration - the
+    // exact use after free commit 5703005 removed from the fit widgets. The real
+    // fix is to move this onto a worker thread the way BatchRoiFitWidget does.
     for (const auto& itr : h5_list)
     {
-        // status_callback pumps the event loop, so the user can still close the dialog to stop.
-        if (false == _batch_export_dialog->isVisible())
-        {
-            logI << "Batch export cancelled after " << cur << " of " << total << " datasets\n";
-            break;
-        }
-
         MapsH5Model h5model;
         if (h5model.load(itr.second.absoluteFilePath()))
         {

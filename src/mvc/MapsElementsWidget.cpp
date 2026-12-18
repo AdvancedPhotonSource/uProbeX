@@ -929,7 +929,9 @@ void MapsElementsWidget::openRoiStatsWidget()
             logW << "Dataset has no 2D x/y axis, using 1.0 for the pixel area in roi statistics\n";
         }
 
-        _roi_stats_diag->setData(_model->getDir(), _model->getDatasetName(), _cb_analysis->currentText(), _cb_normalize->currentText(), sq_area, fit_counts, roi_list, _normalizer, _calib_curve);
+        // keep the roi table on the same scale as the displayed map
+        double roi_amp_factor = (_calib_curve != nullptr) ? _model->amp_norm_factor(_calib_curve->scaler_name) : 1.0;
+        _roi_stats_diag->setData(_model->getDir(), _model->getDatasetName(), _cb_analysis->currentText(), _cb_normalize->currentText(), sq_area, fit_counts, roi_list, _normalizer, _calib_curve, roi_amp_factor);
 
         _roi_stats_diag->show();
     }
@@ -2117,6 +2119,16 @@ void MapsElementsWidget::windowChanged(Qt::WindowStates oldState,
 
 void MapsElementsWidget::on_add_new_ROIs(std::vector<gstar::RoiMaskGraphicsItem*> roi_list)
 {
+    // Each ROI below reads its integrated spectra under the HDF5 mutex. A per
+    // pixel or batch fit owns that mutex for its whole run, so blocking here
+    // freezes the GUI for minutes. Decline before clearing anything, so the
+    // existing ROIs survive and the user can re-add once the fit is done.
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, can not add ROIs right now\n";
+        return;
+    }
+
     if (_model != nullptr)
     {
 
@@ -2434,6 +2446,10 @@ void MapsElementsWidget::on_export_images()
 
                             counts /= (*_normalizer);
                             counts /= calib_val;
+                            // keep the exported tiff on the same scale as the displayed
+                            // map: correct for the standard and this dataset having run
+                            // at different amplifier sensitivities
+                            counts *= static_cast<float>(_model->amp_norm_factor(calib_curve->scaler_name));
                         }
                     }
                 }

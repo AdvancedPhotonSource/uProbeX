@@ -336,7 +336,7 @@ void MapsWorkspaceFilesWidget::_startNextOpen()
     // MODEL_TYPE::VLM. Also loaded on the GUI thread; the thread pool variant this
     // replaced was already commented out before any of this.
     File_Loaded_Status load_status = FAILED_LOADING;
-    VLM_Model* vlm_model = model->get_VLM_Model(name);
+    std::shared_ptr<VLM_Model> vlm_model = model->get_VLM_Model(name);
     if (vlm_model != nullptr)
     {
         load_status = LOADED;
@@ -387,7 +387,7 @@ void MapsWorkspaceFilesWidget::_pollOpenJob()
             return;
         }
         _open_poll_timer.stop();
-        RAW_Model* raw_model = nullptr;
+        std::shared_ptr<RAW_Model> raw_model;
         try
         {
             raw_model = _open_raw_future.get();
@@ -458,7 +458,7 @@ void MapsWorkspaceFilesWidget::_completeOpenH5(std::shared_ptr<MapsH5Model> h5_m
 
 //---------------------------------------------------------------------------
 
-void MapsWorkspaceFilesWidget::_completeOpenRaw(RAW_Model* raw_model)
+void MapsWorkspaceFilesWidget::_completeOpenRaw(std::shared_ptr<RAW_Model> raw_model)
 {
     const QString name = _open_current;
     File_Loaded_Status load_status = FAILED_LOADING;
@@ -529,6 +529,16 @@ void MapsWorkspaceFilesWidget::_finishOpenBatch()
 
 //---------------------------------------------------------------------------
 
+void MapsWorkspaceFilesWidget::waitForPendingOpenJobs()
+{
+    // Same sequence setModel() uses: drain the in flight job, then tear the batch
+    // down (which clears the queue and restores the wait cursor).
+    _waitForOpenJob();
+    _finishOpenBatch();
+}
+
+//---------------------------------------------------------------------------
+
 void MapsWorkspaceFilesWidget::_waitForOpenJob()
 {
     _open_poll_timer.stop();
@@ -564,6 +574,10 @@ void MapsWorkspaceFilesWidget::_waitForOpenJob()
 
 void MapsWorkspaceFilesWidget::closeAllModels(MODEL_TYPE mt)
 {
+    // An open job may be inserting into the very maps unload_all_*_Model() is
+    // about to clear, from a pool thread. Finish it before clearing.
+    waitForPendingOpenJobs();
+
     setFileTabActionsEnabled(false);
     File_Loaded_Status load_status = UNLOADED;
     QStringList names_list;
@@ -596,6 +610,10 @@ void MapsWorkspaceFilesWidget::closeAllModels(MODEL_TYPE mt)
 
 void MapsWorkspaceFilesWidget::onCloseModel(const QStringList& names_list, MODEL_TYPE mt)
 {
+    // The open job running right now may be inserting the very model this is
+    // about to erase; let it finish first.
+    waitForPendingOpenJobs();
+
     setFileTabActionsEnabled(false);
     File_Loaded_Status load_status = UNLOADED;
     if (_model != nullptr)

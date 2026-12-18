@@ -45,7 +45,10 @@ public:
                std::unordered_map<std::string, data_struct::ArrayXXr<float>>& img_data,
                std::vector<gstar::RoiMaskGraphicsItem*>& roi_list,
                const data_struct::ArrayXXr<float>* normalizer,
-               const Calibration_curve<double>* calib_curve);
+               const Calibration_curve<double>* calib_curve,
+               // corrects for the standard and the dataset having run at different
+               // amplifier sensitivities; 1.0 leaves the ug/cm2 values as they were
+               double amp_factor = 1.0);
   
    void clear_all();
 
@@ -70,7 +73,8 @@ private:
                      const std::vector<std::pair<int, int>>& roi_pixels, 
                      int i,
                      const data_struct::ArrayXXr<float>* normalizer,
-                     const Calibration_curve<double>* calib_curve);
+                     const Calibration_curve<double>* calib_curve,
+                     double amp_factor);
 
    QString _str_export_filename;
 

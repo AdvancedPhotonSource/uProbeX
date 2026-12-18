@@ -70,9 +70,12 @@ public:
 
     std::shared_ptr<MapsH5Model> get_MapsH5_Model(QString name);
 
-    RAW_Model* get_RAW_Model(QString name);
+    // These hand out shared ownership on purpose. The caller can be left holding
+    // a model after the GUI thread unloads it (unload_*_Model / clear()), and a
+    // raw pointer into the map's unique_ptr dangled the moment that happened.
+    std::shared_ptr<RAW_Model> get_RAW_Model(QString name);
 
-    VLM_Model* get_VLM_Model(QString name);
+    std::shared_ptr<VLM_Model> get_VLM_Model(QString name);
 
     void unload_H5_Model(QString name);
 
@@ -175,8 +178,8 @@ protected:
     //bool _get_filesnames_in_directory(QString sub_dir_name, QList <QString> suffex, map<QString, QFileInfo> *fileinfo_list, Check_Func_Def chk_func);
 
     std::map<QString, std::shared_ptr<MapsH5Model>> _h5_models;
-    std::map<QString, std::unique_ptr<RAW_Model>> _raw_models;
-    std::map<QString, std::unique_ptr<VLM_Model>> _vlm_models;
+    std::map<QString, std::shared_ptr<RAW_Model>> _raw_models;
+    std::map<QString, std::shared_ptr<VLM_Model>> _vlm_models;
 
     std::map<int, std::shared_ptr<data_struct::Params_Override<double>>> _fit_params_override_dict;
 
