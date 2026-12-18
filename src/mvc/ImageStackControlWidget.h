@@ -111,9 +111,9 @@ protected:
 
    std::map<QString, std::shared_ptr<MapsH5Model>> _h5_model_map;
 
-   std::map<QString, RAW_Model*> _raw_model_map;
+   std::map<QString, std::shared_ptr<RAW_Model>> _raw_model_map;
 
-   std::map<QString, VLM_Model*> _vlm_model_map;
+   std::map<QString, std::shared_ptr<VLM_Model>> _vlm_model_map;
 
    QProgressBar* _load_progress;
 

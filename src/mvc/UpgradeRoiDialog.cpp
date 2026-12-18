@@ -160,6 +160,16 @@ void UpgradeRoiDialog::runProcessing()
         return;
     }
 
+    // The conversion below reads each dataset under the HDF5 mutex and then
+    // renames files on disk. A per pixel or batch fit owns that mutex for its
+    // whole run, so starting now would freeze the GUI for minutes and could
+    // leave the rois directory half converted. Refuse to start instead.
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, not starting ROI conversion\n";
+        return;
+    }
+
     _btn_run->setEnabled(false);
     _le_detectors->setEnabled(false);
     _file_list_view->setEnabled(false);

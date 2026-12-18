@@ -10,6 +10,7 @@
 #include <QScrollArea>
 #include <QMessageBox>
 #include <preferences/Preferences.h>
+#include <io/file/hdf5_io.h>
 
 //---------------------------------------------------------------------------
 
@@ -65,7 +66,7 @@ void PerPixelOptionsWidget::createLayout()
     v_proc_layout->addWidget(_proc_matrix);
 
     _processing_grp->setLayout(v_proc_layout);
-    _processing_grp->setTitle("Processing Options");
+    _processing_grp->setTitle("Fitting Routine");
 
     _saving_grp = new QGroupBox();
     QVBoxLayout* v_save_layout = new QVBoxLayout();
@@ -74,6 +75,8 @@ void PerPixelOptionsWidget::createLayout()
     _save_exchange = new QCheckBox("Add Exchange format");
     _save_csv = new QCheckBox("Save CSV of integrated fits");
     _perform_quantification = new QCheckBox("Perform Quantification (maps_standardinfo.txt)");
+    _force_new_file = new QCheckBox("Force new files");
+    _force_new_file->setToolTip("Always write a new .h5 output file instead of opening and modifying an existing one. Same as XRF-Maps --force-new-file.");
 
     _le_detectors = new QLineEdit("0,1,2,3,4,5,6");
 
@@ -82,6 +85,7 @@ void PerPixelOptionsWidget::createLayout()
     v_save_layout->addWidget(_save_exchange);
     v_save_layout->addWidget(_save_csv);
     v_save_layout->addWidget(_perform_quantification);
+    v_save_layout->addWidget(_force_new_file);
 
     _saving_grp->setLayout(v_save_layout);
     _saving_grp->setTitle("Export Options");
@@ -120,6 +124,17 @@ void PerPixelOptionsWidget::createLayout()
     layout->addItem(hbox_progresss_files);
     
     setLayout(layout);
+}
+
+//---------------------------------------------------------------------------
+
+void PerPixelOptionsWidget::applyForceNewFile()
+{
+    // XRF-Maps has no Analysis_Job field for this; --force-new-file flips a flag on
+    // the HDF5_IO singleton that every start_save_seq() consults, so set the same
+    // flag here. Written both ways on purpose: the singleton outlives this widget,
+    // so leaving it set would silently force new files on every later run.
+    io::file::HDF5_IO::inst()->set_always_force_new_file(_force_new_file->isChecked());
 }
 
 //---------------------------------------------------------------------------

@@ -60,6 +60,13 @@ public:
 
    void setFileTabActionsEnabled(bool val);
 
+   // Blocks until any in flight open job has finished, and abandons anything
+   // still queued. Anyone about to unload models or tear this widget's model
+   // down must call this first: the open jobs insert into MapsWorkspaceModel's
+   // model maps from a thread pool thread, so clearing those maps underneath a
+   // running job races an insert against a clear on the same std::map.
+   void waitForPendingOpenJobs();
+
 signals:
 
    void loaded_model(const QString, MODEL_TYPE);
@@ -127,7 +134,7 @@ protected:
 
    void _completeOpenH5(std::shared_ptr<MapsH5Model> h5_model);
 
-   void _completeOpenRaw(RAW_Model* raw_model);
+   void _completeOpenRaw(std::shared_ptr<RAW_Model> raw_model);
 
    void _advanceOpenBatch();
 
@@ -181,7 +188,7 @@ private:
    // At most one of these is valid at a time; which one says what is in flight.
    std::future<std::shared_ptr<MapsH5Model>> _open_h5_future;
 
-   std::future<RAW_Model*> _open_raw_future;
+   std::future<std::shared_ptr<RAW_Model>> _open_raw_future;
 };
 
 

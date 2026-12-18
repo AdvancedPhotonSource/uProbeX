@@ -183,6 +183,9 @@ public:
         }
         _progressBarFiles->setRange(0, _total_file_range);
 
+        // Last, so a job that bailed out above leaves the previous setting alone.
+        applyForceNewFile();
+
         return true;
     }
 
@@ -217,6 +220,12 @@ protected:
     * @brief Create layout
     */
    void createLayout();
+
+   // Pushes the "Force new files" checkbox into the HDF5_IO singleton, the same
+   // process wide switch XRF-Maps' --force-new-file sets. Not a field on
+   // Analysis_Job, so it cannot just be filled in with the rest of the job.
+   // Defined in the .cpp to keep the HDF5_IO header out of this one.
+   void applyForceNewFile();
 
    // Written by the GUI thread, read by the fitting thread.
    std::atomic<bool> _canceled;
@@ -254,6 +263,8 @@ protected:
    QCheckBox* _save_exchange;
 
    QCheckBox* _perform_quantification;
+
+   QCheckBox* _force_new_file;
 
    std::string _directory;
 

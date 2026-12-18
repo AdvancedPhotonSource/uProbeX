@@ -2119,6 +2119,16 @@ void MapsElementsWidget::windowChanged(Qt::WindowStates oldState,
 
 void MapsElementsWidget::on_add_new_ROIs(std::vector<gstar::RoiMaskGraphicsItem*> roi_list)
 {
+    // Each ROI below reads its integrated spectra under the HDF5 mutex. A per
+    // pixel or batch fit owns that mutex for its whole run, so blocking here
+    // freezes the GUI for minutes. Decline before clearing anything, so the
+    // existing ROIs survive and the user can re-add once the fit is done.
+    if (hdf5::busy_for_gui_thread())
+    {
+        logW << "HDF5 is busy with a running fit, can not add ROIs right now\n";
+        return;
+    }
+
     if (_model != nullptr)
     {
 

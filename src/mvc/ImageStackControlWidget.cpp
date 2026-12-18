@@ -213,7 +213,7 @@ void ImageStackControlWidget::model_IndexChanged(const QString &text)
 			_vlm_widget->hide();
 		if(_imageGrid->isVisible())
 			_imageGrid->hide();
-		_mda_widget->setModel(_raw_model_map[text]);
+		_mda_widget->setModel(_raw_model_map[text].get());
 		_mda_widget->show();
 	}
 	else if (_vlm_model_map.count(text) > 0)
@@ -222,7 +222,7 @@ void ImageStackControlWidget::model_IndexChanged(const QString &text)
 			_mda_widget->hide();
 		if (_imageGrid->isVisible())
 			_imageGrid->hide();
-		_vlm_widget->setModel(_vlm_model_map[text]);
+		_vlm_widget->setModel(_vlm_model_map[text].get());
 		_vlm_widget->show();
 	}
 }
@@ -276,9 +276,10 @@ void ImageStackControlWidget::onNextFilePressed()
 // Passing nullptr detaches this widget from the workspace model completely, and
 // callers rely on that: MapsWorkspaceController destroys the model right after,
 // so anything still pointing into it here would be left dangling. It has to drop
-// more than _model - _raw_model_map and _vlm_model_map are raw pointers the model
-// owns through unique_ptr, and _imageGrid/_mda_widget/_vlm_widget hold the same
-// pointers - which is the same detach onUnloadList_Model() already does per file.
+// more than _model - _raw_model_map and _vlm_model_map hold shared_ptr, so
+// clearing them is what drops this widget's share of the models, and
+// _imageGrid/_mda_widget/_vlm_widget hold bare pointers into those same models -
+// which is the same detach onUnloadList_Model() already does per file.
 void ImageStackControlWidget::setModel(MapsWorkspaceModel *model)
 {
 	if (_model == model)
@@ -363,6 +364,16 @@ void ImageStackControlWidget::onLoad_Model(const QString name, MODEL_TYPE mt)
 
 void ImageStackControlWidget::detachAllModels()
 {
+    // Unlike setModel(nullptr), this path never went through the files widget, so
+    // nothing drained the open jobs: one could still be inserting into
+    // MapsWorkspaceModel's model maps from a pool thread while the caller
+    // destroys that model right after this returns - an insert racing a clear on
+    // the same std::map. Drain first.
+    if (_mapsFilsWidget != nullptr)
+    {
+        _mapsFilsWidget->waitForPendingOpenJobs();
+    }
+
     // Same detach that onUnloadList_Model does, but for every dataset at once.
     // Signals stay blocked over the combo clear so model_IndexChanged() cannot
     // run against the half emptied maps.
@@ -384,11 +395,19 @@ void ImageStackControlWidget::detachAllModels()
 
 void ImageStackControlWidget::onUnloadList_Model(const QStringList sl, MODEL_TYPE mt)
 {
+    // An in flight open job may be inserting one of the models being unloaded
+    // here, from a pool thread. Finish it before touching the maps.
+    if (_mapsFilsWidget != nullptr)
+    {
+        _mapsFilsWidget->waitForPendingOpenJobs();
+    }
+
 	disconnect(_image_name_cb, &QComboBox::currentTextChanged, this, &ImageStackControlWidget::model_IndexChanged);
 
     // All three display widgets have to be detached, not just the H5 one.
-    // _raw_model_map and _vlm_model_map own their models through
-    // MapsWorkspaceModel, so the unload below really frees them, and
+    // _raw_model_map and _vlm_model_map share ownership with MapsWorkspaceModel,
+    // so the model dies only once both the erase here and the unload below have
+    // dropped their shares - do the erase first, and
     // model_IndexChanged() does nothing at all when the new current text
     // matches no map - which is exactly the case after unloading the last
     // dataset. _mda_widget and _vlm_widget were left pointing at freed
