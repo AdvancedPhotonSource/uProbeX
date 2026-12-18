@@ -151,12 +151,17 @@ bool MapsH5Model::getAnalyzedQuantified(const std::string& analysis_type, const 
             // get scaler quant type
             auto calib = calib_map->at(quant_type).calib_curve;
             auto quant_scaler = _scalers.at(quant_type);
+            // the calib curve came from the standard's ion chamber counts while the
+            // division below uses this dataset's, so correct for the two having run
+            // at different amplifier sensitivities
+            const float quant_amp_factor = static_cast<float>(amp_norm_factor(quant_type));
             for (const auto& itr : *(_analyzed_counts[analysis_type]))
             {
                 if(calib.count(itr.first) > 0)
                 {
                     out_counts[itr.first] = itr.second / quant_scaler;
                     out_counts[itr.first] /= (calib.at(itr.first));
+                    out_counts[itr.first] *= quant_amp_factor;
                     float min_coef = out_counts.at(itr.first).minCoeff();
                     out_counts[itr.first] = out_counts.at(itr.first).unaryExpr([min_coef](float v) { return std::isfinite(v) ? v : min_coef; });
                 }
@@ -902,6 +907,8 @@ bool MapsH5Model::_load_version_9(hid_t maps_grp_id)
 
     _loaded_quantification = _load_quantification_9(maps_grp_id);
 
+    _load_amp_sensitivities(maps_grp_id);
+
     _loaded_scalers = _load_scalers_9(maps_grp_id);
 
     _loaded_scan = _load_scan_9(maps_grp_id);
@@ -1486,6 +1493,8 @@ bool MapsH5Model::_load_version_10(hid_t file_id, hid_t maps_grp_id)
 
     _loaded_quantification = _load_quantification_10(maps_grp_id);
 
+    _load_amp_sensitivities(maps_grp_id);
+
     end = std::chrono::system_clock::now();
     elapsed_seconds = end - start;
     logI << "load quantification elapsed time: " << elapsed_seconds.count() << "s\n";
@@ -1761,6 +1770,116 @@ bool MapsH5Model::_load_quantification_10(hid_t maps_grp_id)
     _load_quantification_10_single(maps_grp_id, QUANT_V10_LOC_ROI_STR, _quant_map_roi, _all_element_quants[STR_FIT_ROI]);
     _load_quantification_standard_10(maps_grp_id);
     return true;
+}
+
+//---------------------------------------------------------------------------
+
+// Reads one <base><num_name> / <base><unit_name> pair. Both are optional: files
+// written before XRF-Maps saved amps simply have neither, and out_num / out_unit are
+// left alone. Returns true if either was read.
+static bool read_amp_pair(hid_t grp_id, const std::string& num_path, const std::string& unit_path, double& out_num, std::string& out_unit)
+{
+    bool found = false;
+
+    hid_t dset_id = H5Dopen(grp_id, num_path.c_str(), H5P_DEFAULT);
+    if (dset_id > -1)
+    {
+        hid_t dspace_id = H5Dget_space(dset_id);
+        if (dspace_id > -1)
+        {
+            if (H5Sget_simple_extent_npoints(dspace_id) == 1)
+            {
+                double tmp_num = -1.0;
+                if (H5Dread(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void*)&tmp_num) > -1)
+                {
+                    out_num = tmp_num;
+                    found = true;
+                }
+            }
+            H5Sclose(dspace_id);
+        }
+        H5Dclose(dset_id);
+    }
+
+    dset_id = H5Dopen(grp_id, unit_path.c_str(), H5P_DEFAULT);
+    if (dset_id > -1)
+    {
+        hid_t dspace_id = H5Dget_space(dset_id);
+        if (dspace_id > -1)
+        {
+            if (H5Sget_simple_extent_npoints(dspace_id) == 1)
+            {
+                char tmp_char[256] = { 0 };
+                hid_t memtype = H5Tcopy(H5T_C_S1);
+                H5Tset_size(memtype, sizeof(tmp_char) - 1);
+                if (H5Dread(dset_id, memtype, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void*)&tmp_char[0]) > -1)
+                {
+                    // the stored string is NUL padded to its full width
+                    std::string tmp_unit(tmp_char);
+                    tmp_unit.erase(std::remove_if(tmp_unit.begin(), tmp_unit.end(), [](unsigned char c) { return std::isspace(c); }), tmp_unit.end());
+                    out_unit = tmp_unit;
+                    found = true;
+                }
+                H5Tclose(memtype);
+            }
+            H5Sclose(dspace_id);
+        }
+        H5Dclose(dset_id);
+    }
+
+    return found;
+}
+
+//---------------------------------------------------------------------------
+
+void MapsH5Model::_load_amp_sensitivities(hid_t maps_grp_id)
+{
+    _dataset_amps.clear();
+    _standard_amps.clear();
+
+    read_amp_pair(maps_grp_id, "Scalers/" + STR_US_AMP_NUM, "Scalers/" + STR_US_AMP_UNIT, _dataset_amps.us_num, _dataset_amps.us_unit);
+    read_amp_pair(maps_grp_id, "Scalers/" + STR_DS_AMP_NUM, "Scalers/" + STR_DS_AMP_UNIT, _dataset_amps.ds_num, _dataset_amps.ds_unit);
+
+    for (int i = 0; i < 2; i++)
+    {
+        std::string base = "Quantification/Standard" + std::to_string(i) + "/Scalers/";
+        bool got_us = read_amp_pair(maps_grp_id, base + STR_US_AMP_NUM, base + STR_US_AMP_UNIT, _standard_amps.us_num, _standard_amps.us_unit);
+        bool got_ds = read_amp_pair(maps_grp_id, base + STR_DS_AMP_NUM, base + STR_DS_AMP_UNIT, _standard_amps.ds_num, _standard_amps.ds_unit);
+        if (got_us || got_ds)
+        {
+            break;
+        }
+    }
+}
+
+//---------------------------------------------------------------------------
+
+double MapsH5Model::amp_norm_factor(const std::string& scaler_name) const
+{
+    double dataset_apv = -1.0;
+    double standard_apv = -1.0;
+
+    if (scaler_name == STR_DS_IC)
+    {
+        dataset_apv = _dataset_amps.ds_amps_per_volt();
+        standard_apv = _standard_amps.ds_amps_per_volt();
+    }
+    else if (scaler_name == STR_US_IC)
+    {
+        dataset_apv = _dataset_amps.us_amps_per_volt();
+        standard_apv = _standard_amps.us_amps_per_volt();
+    }
+    else
+    {
+        // US_FM, SR_Current and Counts do not come through these amplifiers
+        return 1.0;
+    }
+
+    if (dataset_apv > 0.0 && standard_apv > 0.0)
+    {
+        return  standard_apv / dataset_apv;
+    }
+    return 1.0;
 }
 
 //---------------------------------------------------------------------------
@@ -3405,6 +3524,10 @@ QImage MapsH5Model::gen_image(const GenerateImageProp& props, ArrayXXr<float>& n
                 double calib_val = props.calib_curve->calib_curve.at(props.element);
                 normalized /= (*props.normalizer);
                 normalized /= calib_val;
+                // the calib curve came from the standard's ion chamber counts while the
+                // line above divides by this dataset's; both are amplifier output, so
+                // correct for the two having run at different sensitivities
+                normalized *= static_cast<float>(amp_norm_factor(props.calib_curve->scaler_name));
                 float min_coef = normalized.minCoeff();
                 if (std::isfinite(min_coef) == false)
                 {
@@ -3825,6 +3948,10 @@ void MapsH5Model::export_images(bool savePNG, bool saveTIFF, bool saveASCII, con
 
                                 counts /= (*normalizer);
                                 counts /= calib_val;
+                                // the calib curve came from the standard's ion chamber
+                                // counts while the line above divides by this dataset's,
+                                // so correct for differing amplifier sensitivities
+                                counts *= static_cast<float>(amp_norm_factor(n_itr));
                             }
                             else
                             {
@@ -3990,7 +4117,9 @@ void MapsH5Model::export_images(bool savePNG, bool saveTIFF, bool saveASCII, con
                                         {
                                             calib_val = static_cast<float>(calib_curve->calib_curve.at(e_itr.first));
                                             float n_val = (*normalizer)(yidx, xidx);
-                                            val = e_val / n_val / calib_val;
+                                            // correct for the standard and this dataset
+                                            // running at different amplifier sensitivities
+                                            val = e_val / n_val / calib_val * amp_norm_factor(n_itr);
                                         }
                                         else
                                         {
@@ -4044,7 +4173,9 @@ void MapsH5Model::export_images(bool savePNG, bool saveTIFF, bool saveASCII, con
                                             float n_val = (*normalizer)(yidx, xidx);
                                             if(calib_val > 0.0 && n_val > 0.0)
                                             {
-                                                val = e_val / n_val / calib_val;
+                                                // correct for the standard and this dataset
+                                                // running at different amplifier sensitivities
+                                                val = e_val / n_val / calib_val * amp_norm_factor(n_itr);
                                             }
                                         }
                                         else

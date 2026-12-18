@@ -214,6 +214,17 @@ public:
 
     Calibration_curve<double>* get_calibration_curve(std::string analysis_type, std::string scaler_name);
 
+    /**
+     * Ratio correcting for the quantification standard having run at a different
+     * amplifier sensitivity than this dataset, for the ion chamber named by
+     * scaler_name (STR_DS_IC / STR_US_IC). The calibration curve comes from the
+     * standard's ion chamber counts while the map divides by this dataset's counts;
+     * both are amplifier output, so a difference in sensitivity does not cancel.
+     * Returns 1.0 for any other scaler, when the two match, or when either side was
+     * not recorded in the file.
+     */
+    double amp_norm_factor(const std::string& scaler_name) const;
+
     data_struct::Params_Override<double>* getParamOverride() { return _params_override.get(); }
 
     const data_struct::Fit_Parameters<double>& getFileFitParams() { return _file_fit_params; }
@@ -333,6 +344,10 @@ protected:
 
     bool _load_quantification_10(hid_t maps_grp_id);
 
+    // reads /MAPS/Scalers/{us,ds}_amp_{num,unit} and the matching
+    // /MAPS/Quantification/Standard<N>/Scalers/... written by XRF-Maps
+    void _load_amp_sensitivities(hid_t maps_grp_id);
+
     bool _load_scalers_10(hid_t maps_grp_id);
 
     bool _load_scan_10(hid_t maps_grp_id);
@@ -381,6 +396,10 @@ private:
     std::string _scan_type_as_str;
 
     std::string _polarity_pattern_str;
+
+    // amplifier sensitivities of this dataset and of the quantification standard
+    data_struct::Amp_Sensitivity<double> _dataset_amps;
+    data_struct::Amp_Sensitivity<double> _standard_amps;
 
     std::unordered_map<std::string, Calibration_curve<double> > _quant_map_matrix;
 
